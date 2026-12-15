@@ -802,6 +802,12 @@ export const authApi = {
       body: JSON.stringify({ phoneNumber, password }),
     }),
 
+  adminLoginWithPhonePassword: (phoneNumber: string, password: string) =>
+    apiRequest<{ accessToken: string; user: User } | { status: '2FA_REQUIRED'; tempToken: string }>('/auth/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ phoneNumber, password }),
+    }),
+
   getPasswordStatus: () =>
     apiRequest<{ hasPassword: boolean }>('/auth/password'),
 

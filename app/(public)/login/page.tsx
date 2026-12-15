@@ -219,7 +219,7 @@ export default function LoginPage() {
       return
     }
     try {
-      const response = await authApi.loginWithPhonePassword(phoneNumber, password)
+      const response = await authApi.adminLoginWithPhonePassword(phoneNumber, password)
       completeAuth(response)
     } catch (err: any) {
       if (!notePendingDeletion(err)) setError(err.message || "Invalid phone or password")
