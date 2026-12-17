@@ -358,6 +358,7 @@ function DashboardLayoutInner({ children, user }: { children: React.ReactNode; u
               {settingsOpen && sidebarOpen && (
                 <div className="ml-4 space-y-1 border-l border-sidebar-border">
                   <SidebarLink href="/settings/general" icon={Building2} label="General" open={true} isSubItem={true} />
+                  <SidebarLink href="/subscription" icon={CreditCard} label="Subscription" open={true} isSubItem={true} />
                   <SidebarLink href="/settings/communication" icon={MessageSquare} label="Communication Hub" open={true} isSubItem={true} />
                   <SidebarLink href="/settings/security" icon={Lock} label="Security" open={true} isSubItem={true} />
                   <SidebarLink href="/settings/permissions" icon={ShieldCheck} label="Permissions" open={true} isSubItem={true} />

@@ -2111,6 +2111,30 @@ export const billingApi = {
   getLedgerByRetailerId: (retailerId: string) => apiRequest<any[]>(`/billing/ledger/by-retailer/${retailerId}`),
 };
 
+export const subscriptionApi = {
+  listPlans: () => apiRequest<any[]>('/plans'),
+  getPlan: (id: string) => apiRequest<any>(`/plans/${id}`),
+  current: () => apiRequest<any>('/subscription/current'),
+  history: () => apiRequest<any[]>('/subscription/history'),
+  checkout: (planId: string, billingCycle?: string) =>
+    apiRequest<any>('/subscription/checkout', {
+      method: 'POST',
+      body: JSON.stringify({ planId, billingCycle }),
+    }),
+  verifyPayment: (payload: Record<string, string>) =>
+    apiRequest<any>('/subscription/verify-payment', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  cancel: () => apiRequest<any>('/subscription/cancel', { method: 'POST' }),
+  changePlan: (planId: string, billingCycle?: string) =>
+    apiRequest<any>('/subscription/change-plan', {
+      method: 'POST',
+      body: JSON.stringify({ planId, billingCycle }),
+    }),
+  payments: () => apiRequest<any[]>('/payments/history'),
+}
+
 export const openingBalanceApi = {
   getAll: () => apiRequest<any[]>('/billing/opening-balance'),
   update: (partyType: 'farmer' | 'retailer', partyId: string, amount: number) =>

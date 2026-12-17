@@ -1,27 +1,13 @@
 "use client"
 
-import { Fragment, useState } from "react"
 import Link from "next/link"
-import { ArrowRight, Check, Info, Minus } from "lucide-react"
+import { ArrowRight, Info } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Faq } from "@/components/public/faq"
-import { PricingCards } from "@/components/public/pricing-cards"
+import { DynamicPricing } from "@/components/public/dynamic-pricing"
 import { Reveal } from "@/components/public/reveal"
 import { SectionHeading } from "@/components/public/section-heading"
-import {
-  ADD_ONS,
-  BENEFITS,
-  BILLING_OPTIONS,
-  COMPARISON_GROUPS,
-  PLAN_FILTERS,
-  PLANS,
-  PRICING_FAQS,
-  formatInr,
-  type CellValue,
-  type PlanFilter,
-  type PlanId,
-} from "@/components/public/pricing-data"
-import { cn } from "@/lib/utils"
+import { ADD_ONS, BENEFITS, PRICING_FAQS } from "@/components/public/pricing-data"
 
 const PRICING_NOTES = [
   "Basic, Advance and Premium do not include the same limits or features.",
@@ -30,9 +16,6 @@ const PRICING_NOTES = [
 ]
 
 export default function PricingPage() {
-  const [filter, setFilter] = useState<PlanFilter>("all")
-  const visiblePlans = filter === "all" ? PLANS : PLANS.filter((plan) => plan.id === filter)
-
   return (
     <div className="overflow-hidden">
       <section className="px-4 pb-16 pt-16 sm:px-6 sm:pt-24 lg:px-8">
@@ -53,27 +36,7 @@ export default function PricingPage() {
         </Reveal>
 
         <Reveal delay={0.15} className="mt-12">
-          <div
-            className="mb-8 flex flex-wrap items-center justify-center gap-2"
-            role="group"
-            aria-label="Filter pricing plans"
-          >
-            {PLAN_FILTERS.map((item) => {
-              const selected = filter === item.id
-              return (
-                <Button
-                  key={item.id}
-                  type="button"
-                  variant={selected ? "default" : "secondary"}
-                  aria-pressed={selected}
-                  onClick={() => setFilter(item.id)}
-                >
-                  {item.label}
-                </Button>
-              )
-            })}
-          </div>
-          <PricingCards plans={visiblePlans} />
+          <DynamicPricing />
         </Reveal>
 
         <Reveal delay={0.2} className="mt-8 text-center">
@@ -105,123 +68,6 @@ export default function PricingPage() {
             </div>
           </div>
         </Reveal>
-      </section>
-
-      <section className="px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-5xl">
-          <Reveal>
-            <SectionHeading
-              eyebrow="Billing"
-              title="Billing Options"
-              subtitle="All prices exclude 18% GST."
-            />
-          </Reveal>
-
-          <Reveal delay={0.1} className="mt-12 overflow-x-auto">
-            <table className="w-full min-w-[680px] border-collapse rounded-2xl bg-card text-sm shadow-sm">
-              <thead>
-                <tr className="border-b border-border">
-                  <th className="p-4 text-left font-semibold text-foreground">Billing Cycle</th>
-                  {PLANS.map((plan) => (
-                    <th
-                      key={plan.id}
-                      className={cn(
-                        "p-4 text-center font-semibold",
-                        plan.highlighted ? "bg-primary/5 text-primary" : "text-foreground",
-                      )}
-                    >
-                      {plan.name}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {BILLING_OPTIONS.map((option) => (
-                  <tr key={option.id} className="border-b border-border last:border-0">
-                    <td className="p-4 font-medium text-foreground">{option.label}</td>
-                    {PLANS.map((plan) => (
-                      <td
-                        key={plan.id}
-                        className={cn(
-                          "p-4 text-center text-sm font-medium text-foreground",
-                          plan.highlighted && "bg-primary/5",
-                        )}
-                      >
-                        {formatInr(option.amounts[plan.id])}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Reveal>
-        </div>
-      </section>
-
-      <section className="bg-muted/40 px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-5xl">
-          <Reveal>
-            <SectionHeading
-              eyebrow="Compare Plans"
-              title="Compare Basic, Advance and Premium"
-              subtitle="Limits and features differ by plan. Items marked Coming Soon are not available yet."
-            />
-          </Reveal>
-
-          <Reveal delay={0.1} className="mt-12 overflow-x-auto">
-            <table className="w-full min-w-[680px] border-collapse rounded-2xl bg-card text-sm shadow-sm">
-              <thead>
-                <tr className="border-b border-border">
-                  <th className="p-4 text-left font-semibold text-foreground">Feature</th>
-                  {PLANS.map((plan) => (
-                    <th
-                      key={plan.id}
-                      className={cn(
-                        "p-4 text-center font-semibold",
-                        plan.highlighted ? "bg-primary/5 text-primary" : "text-foreground",
-                      )}
-                    >
-                      <div className="flex flex-col items-center gap-1">
-                        {plan.name}
-                        {plan.highlighted && (
-                          <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground">
-                            Most Popular
-                          </span>
-                        )}
-                      </div>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {COMPARISON_GROUPS.map((group) => (
-                  <Fragment key={group.category}>
-                    <tr className="border-b border-border bg-muted/40">
-                      <td
-                        colSpan={4}
-                        className="p-4 text-xs font-semibold uppercase tracking-wider text-primary"
-                      >
-                        {group.category}
-                      </td>
-                    </tr>
-                    {group.rows.map((row) => (
-                      <tr key={row.feature} className="border-b border-border last:border-0">
-                        <td className="p-4 font-medium text-foreground">{row.feature}</td>
-                        {PLANS.map((plan) => (
-                          <CompareCell
-                            key={plan.id}
-                            value={row[plan.id as PlanId]}
-                            highlighted={plan.highlighted}
-                          />
-                        ))}
-                      </tr>
-                    ))}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </Reveal>
-        </div>
       </section>
 
       <section className="px-4 py-20 sm:px-6 lg:px-8">
@@ -325,28 +171,3 @@ export default function PricingPage() {
   )
 }
 
-function CompareCell({ value, highlighted }: { value: CellValue; highlighted?: boolean }) {
-  const comingSoon = typeof value === "string" && value.toLowerCase().includes("coming soon")
-
-  return (
-    <td className={cn("p-4 text-center", highlighted && "bg-primary/5")}>
-      {typeof value === "boolean" ? (
-        value ? (
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <Check className="h-4 w-4" />
-          </span>
-        ) : (
-          <span className="inline-flex h-6 w-6 items-center justify-center text-muted-foreground/40">
-            <Minus className="h-4 w-4" />
-          </span>
-        )
-      ) : comingSoon && value === "Coming Soon" ? (
-        <span className="inline-flex rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          Coming Soon
-        </span>
-      ) : (
-        <span className="text-sm font-medium text-foreground">{value}</span>
-      )}
-    </td>
-  )
-}
