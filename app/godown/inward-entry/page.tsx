@@ -56,7 +56,7 @@ export default function GodownInwardPage() {
     notes: "",
   })
   const [cages, setCages] = useState<GodownCage[]>([emptyCage()])
-  const [purchaseBills, setPurchaseBills] = useState<Array<{ id: string; orderNumber: string; supplierName: string }>>([])
+  const [purchaseBills, setPurchaseBills] = useState<Array<{ id: string; orderNumber: string; supplierName: string; purchaseMode?: string }>>([])
   const [purchaseCages, setPurchaseCages] = useState<Array<{ id: string; cageId?: string; numberOfBirds: number; purchaseWeight: number; godownWeight: string }>>([])
   const [selectedCageIds, setSelectedCageIds] = useState<Set<string>>(new Set())
   const [loadingCages, setLoadingCages] = useState(false)
@@ -115,7 +115,8 @@ export default function GodownInwardPage() {
   const fetchPurchaseBills = async () => {
     try {
       const data = await purchasesApi.getInvoiceList()
-      setPurchaseBills(Array.isArray(data) ? data : [])
+      const bills = Array.isArray(data) ? data : []
+      setPurchaseBills(bills.filter((b) => b.purchaseMode !== "bulk"))
     } catch { setPurchaseBills([]) }
   }
 
