@@ -55,7 +55,16 @@ export default function SalesPage() {
   const [sales, setSales] = useState<ApiSale[]>([])
   const [retailers, setRetailers] = useState<any[]>([])
   const [vehicles, setVehicles] = useState<any[]>([])
-  const [purchaseBills, setPurchaseBills] = useState<Array<{ id: string; orderNumber: string; supplierName: string }>>([])
+  const [purchaseBills, setPurchaseBills] = useState<Array<{
+    id: string
+    orderNumber: string
+    supplierName: string
+    purchaseMode?: 'cage' | 'bulk'
+    totalWeight?: number
+    totalBirds?: number | null
+    remainingWeight?: number | null
+    remainingBirds?: number | null
+  }>>([])
   const [purchaseCages, setPurchaseCages] = useState<any[]>([])
   const [billSearch, setBillSearch] = useState("");
   const [selectedCageIds, setSelectedCageIds] = useState<Set<string>>(new Set())
@@ -115,6 +124,7 @@ export default function SalesPage() {
   })
   const [payments, setPayments] = useState<PaymentRow[]>([emptyPayment()])
   const formSession = useRef(0)
+  const editBulkStockRef = useRef({ kg: 0, birds: 0 })
 
   useEffect(() => {
     setMounted(true)
@@ -215,10 +225,17 @@ export default function SalesPage() {
 
   const handlePurchaseBillChange = async (orderNumber: string) => {
     const billNo = orderNumber === '__none__' ? '' : orderNumber
-    setFormData(f => ({ ...f, purchaseBillNo: billNo }))
+    const bill = purchaseBills.find(b => b.orderNumber === billNo)
+    const isBulk = bill?.purchaseMode === 'bulk' || (bill != null && bill.purchaseMode !== 'cage' && bill.remainingWeight != null)
+    setFormData(f => ({
+      ...f,
+      purchaseBillNo: billNo,
+      cageNo: isBulk ? 'BULK' : (billNo ? f.cageNo : ''),
+      saleMode: isBulk ? 'from_vehicle' : f.saleMode,
+    }))
     setPurchaseCages([])
     setSelectedCageIds(new Set())
-    if (!billNo) return
+    if (!billNo || isBulk) return
 
     try {
       setLoadingCages(true)
@@ -332,6 +349,17 @@ export default function SalesPage() {
   }
 
   const rate = parseFloat(formData.ratePerKg) || 0
+  const selectedPurchase = purchaseBills.find(b => b.orderNumber === formData.purchaseBillNo)
+  const isBulkSale =
+    selectedPurchase?.purchaseMode === 'bulk' ||
+    formData.cageNo === 'BULK' ||
+    (selectedPurchase != null && selectedPurchase.purchaseMode !== 'cage' && selectedPurchase.remainingWeight != null)
+  const remainingKg = Number(selectedPurchase?.remainingWeight ?? selectedPurchase?.totalWeight ?? 0)
+    + (editingId && isBulkSale ? Number(editBulkStockRef.current.kg || 0) : 0)
+  const remainingBirds = (selectedPurchase?.remainingBirds != null || selectedPurchase?.totalBirds != null)
+    ? Number(selectedPurchase?.remainingBirds ?? selectedPurchase?.totalBirds ?? 0)
+      + (editingId && isBulkSale ? Number(editBulkStockRef.current.birds || 0) : 0)
+    : 0
   const selectedCageList = purchaseCages.filter(c => selectedCageIds.has(c.id!))
   const totalBirds = selectedCageList.length > 0
     ? selectedCageList.reduce((s, c) => s + (parseInt(c.soldBirds) || 0), 0)
@@ -339,15 +367,19 @@ export default function SalesPage() {
   const totalWeight = selectedCageList.length > 0
     ? selectedCageList.reduce((s, c) => s + (parseFloat(c.soldWeight) || 0), 0)
     : (parseFloat(formData.totalWeight) || 0)
+  const bulkWeightLoss = isBulkSale
+    ? cageWeightLossKg(remainingKg, remainingBirds, totalBirds, totalWeight)
+    : 0
   const totalAmount = totalWeight * rate
   const avgWeight = totalBirds > 0 ? totalWeight / totalBirds : 0
 
   const isReadOnly = !isEditMode && !!editingId
 
   const totalWeightLoss = useMemo(() => {
+    if (isBulkSale) return bulkWeightLoss
     if (selectedCageList.length === 0) return 0
     return selectedCageList.reduce((s, c) => s + (parseFloat(c.weightLoss) || 0), 0)
-  }, [selectedCageList])
+  }, [selectedCageList, isBulkSale, bulkWeightLoss])
 
   const totalWeightLossAmount = useMemo(() => {
     return totalWeightLoss * rate
@@ -473,6 +505,7 @@ export default function SalesPage() {
     setPayments([emptyPayment()])
     setPurchaseCages([])
     setSelectedCageIds(new Set())
+    editBulkStockRef.current = { kg: 0, birds: 0 }
     setFormData(blankSaleForm())
     setShowDialog(true)
     void fetchNextInvoiceNumber().then((nextNumber) => {
@@ -491,6 +524,7 @@ export default function SalesPage() {
     setPayments([emptyPayment()])
     setPurchaseCages([])
     setSelectedCageIds(new Set())
+    editBulkStockRef.current = { kg: 0, birds: 0 }
     setIsEditMode(false)
     setEditingId(null)
     setSaleFile(null)
@@ -535,6 +569,13 @@ export default function SalesPage() {
     } catch { }
 
     const purchaseBillNo = (full as any).purchaseBillNo || ""
+    editBulkStockRef.current = {
+      kg: Number(full.quantity || 0),
+      birds: Number((full as any).numberOfBirds || 0),
+    }
+    if (!numBirds && (full as any).numberOfBirds) {
+      numBirds = String((full as any).numberOfBirds)
+    }
 
     setFormData({
       invoiceNumber: full.invoiceNumber,
@@ -578,7 +619,8 @@ export default function SalesPage() {
 
     setSaleFile(null)
 
-    if (purchaseBillNo) {
+    const editBill = purchaseBills.find(b => b.orderNumber === purchaseBillNo)
+    if (purchaseBillNo && editBill?.purchaseMode !== 'bulk') {
       await loadCagesForSale(purchaseBillNo, full.id)
     } else {
       setPurchaseCages([])
@@ -670,11 +712,19 @@ export default function SalesPage() {
       return
     }
     if (totalWeight <= 0) {
-      toast.error("Enter total weight")
+      toast.error(isBulkSale ? "Enter sold kg for this bulk sale" : "Enter total weight")
       return
     }
-    if (!editingId && formData.purchaseBillNo && selectedCageIds.size === 0) {
+    if (!editingId && formData.purchaseBillNo && !isBulkSale && selectedCageIds.size === 0) {
       toast.error("Select at least one cage from the purchase bill")
+      return
+    }
+    if (isBulkSale && totalWeight > remainingKg + 0.001) {
+      toast.error(`Sold weight exceeds remaining ${remainingKg.toFixed(2)} kg`)
+      return
+    }
+    if (isBulkSale && remainingBirds > 0 && totalBirds > remainingBirds) {
+      toast.error(`Sold birds exceed remaining ${remainingBirds}`)
       return
     }
     const selectedCages = purchaseCages.filter(c => selectedCageIds.has(c.id!))
@@ -705,16 +755,18 @@ export default function SalesPage() {
         }
       })
 
-      const mappedLossTotal = cageMapping.reduce((s, c) => s + (Number(c.weightLoss) || 0), 0)
+      const mappedLossTotal = isBulkSale
+        ? bulkWeightLoss
+        : cageMapping.reduce((s, c) => s + (Number(c.weightLoss) || 0), 0)
       let finalNotesString = formData.notes || ""
-      if (selectedCages.length > 0) {
+      if (selectedCages.length > 0 || isBulkSale) {
         finalNotesString = JSON.stringify({
           text: formData.notes || "",
           weightLoss: {
             totalWeightLoss: mappedLossTotal,
-            totalBearableLoss,
-            netExcessLoss: Math.max(0, mappedLossTotal - totalBearableLoss),
-            netExcessLossAmount: Math.max(0, mappedLossTotal - totalBearableLoss) * rate,
+            totalBearableLoss: isBulkSale ? 0 : totalBearableLoss,
+            netExcessLoss: isBulkSale ? mappedLossTotal : Math.max(0, mappedLossTotal - totalBearableLoss),
+            netExcessLossAmount: (isBulkSale ? mappedLossTotal : Math.max(0, mappedLossTotal - totalBearableLoss)) * rate,
             totalBirds,
             totalWeight,
           }
@@ -725,10 +777,9 @@ export default function SalesPage() {
         invoiceNumber: formData.invoiceNumber,
         saleNo: formData.saleNo || undefined,
         purchaseBillNo: formData.purchaseBillNo || undefined,
-        cageNo: formData.cageNo || undefined,
+        cageNo: isBulkSale ? "BULK" : (formData.cageNo || undefined),
         customerName: formData.customerName,
         saleDate: formData.saleDate,
-        saleMode: formData.saleMode,
         productType: formData.productType,
         quantity: String(totalWeight),
         unit: "kg",
@@ -737,8 +788,9 @@ export default function SalesPage() {
         loadingCharges: formData.loadingCharges || "0",
         commission: formData.commission || "0",
         otherCharges: formData.otherCharges || "0",
-        weightShortage: "0",
-        weightShortageKg: "0",
+        saleMode: isBulkSale ? "from_vehicle" : formData.saleMode,
+        weightShortage: String(isBulkSale ? mappedLossTotal : 0),
+        weightShortageKg: String(isBulkSale ? mappedLossTotal : 0),
         mortalityDeduction: formData.deductions || "0",
         otherDeduction: "0",
         paymentStatus: autoPaymentStatus,
@@ -748,7 +800,7 @@ export default function SalesPage() {
         notes: finalNotesString || undefined,
         retailerId: formData.retailerId || undefined,
         payments: validPayments,
-        cages: cageMapping,
+        cages: isBulkSale ? [] : cageMapping,
       }
       let saved: ApiSale
       if (editingId) { 
@@ -771,6 +823,7 @@ export default function SalesPage() {
         finally { setUploadingFile(false) }
       }
       await fetchSales()
+      await fetchPurchaseBills()
       // Don't reset form immediately for new sales so user can see the generated number
       if (editingId) {
         resetForm()
@@ -1078,7 +1131,7 @@ export default function SalesPage() {
                             b.supplierName.toLowerCase().includes(billSearch.toLowerCase())
                           ) : purchaseBills).map(b => (
                             <SelectItem key={b.id} value={b.orderNumber}>
-                              {b.orderNumber} — {b.supplierName}
+                              {b.orderNumber} — {b.supplierName}{b.purchaseMode === 'bulk' ? ' (Bulk)' : ''}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -1104,13 +1157,58 @@ export default function SalesPage() {
                       </div>
                     </div>
 
+                    {!isBulkSale && (
                     <div className="space-y-2">
                       <Label>Cage No (auto)</Label>
                       <Input value={formData.cageNo} readOnly placeholder="Auto-filled from cage selection" className={formData.cageNo ? "bg-green-50 border-green-300 text-sm" : "bg-gray-50 text-sm"} />
                     </div>
+                    )}
+
+                    {isBulkSale && (
+                      <div className="border rounded-lg p-3 bg-indigo-50 space-y-3">
+                        <p className="text-sm font-medium text-indigo-900">Bulk lot {formData.purchaseBillNo}</p>
+                        <p className="text-xs text-indigo-800">
+                          Remaining stock: <strong>{remainingKg.toFixed(2)} kg</strong>
+                          {remainingBirds > 0 ? <> · <strong>{remainingBirds}</strong> birds</> : null}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <Label className="text-indigo-950">Sold kg *</Label>
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={formData.totalWeight}
+                              onChange={e => setFormData(f => ({ ...f, totalWeight: e.target.value }))}
+                              placeholder="This sale weight in kg"
+                              disabled={loading || isReadOnly}
+                              className="bg-white"
+                              onWheel={(e) => e.currentTarget.blur()}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-indigo-950">Sold birds (optional)</Label>
+                            <Input
+                              type="number"
+                              min="0"
+                              value={formData.numBirds}
+                              onChange={e => setFormData(f => ({ ...f, numBirds: e.target.value }))}
+                              placeholder="Birds in this sale"
+                              disabled={loading || isReadOnly}
+                              className="bg-white"
+                              onWheel={(e) => e.currentTarget.blur()}
+                            />
+                          </div>
+                        </div>
+                        <p className="text-xs text-indigo-900">
+                          Weight loss (auto): <strong>{bulkWeightLoss.toFixed(2)} kg</strong>
+                          {totalAmount > 0 ? <> · Amount: <strong>₹{totalAmount.toFixed(2)}</strong></> : null}
+                        </p>
+                      </div>
+                    )}
 
                     {/* Cage panel — pending cages (create mode) or sold cages for this sale (edit mode) */}
-                    {formData.purchaseBillNo && formData.purchaseBillNo !== '__none__' && (() => {
+                    {!isBulkSale && formData.purchaseBillNo && formData.purchaseBillNo !== '__none__' && (() => {
                       const visibleCages = purchaseCages.filter(cage => {
                         if (isEditMode && editingId) {
                           return String(cage.saleId) === String(editingId) || !cage.status || cage.status === 'pending'
@@ -1382,6 +1480,26 @@ export default function SalesPage() {
                         <Input type="number" step="0.01" value={formData.ratePerKg} onChange={e => setFormData(f => ({ ...f, ratePerKg: e.target.value }))} placeholder="e.g. 146" disabled={loading || isReadOnly} onWheel={(e) => e.currentTarget.blur()} />
                       </div>
                     </div>
+                    {isBulkSale ? (
+                      <div className="rounded-md border bg-gray-50 p-3 text-sm grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div>
+                          <div className="text-xs text-muted-foreground">Birds</div>
+                          <div className="font-semibold">{totalBirds || "—"}</div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-muted-foreground">Sold kg</div>
+                          <div className="font-semibold">{totalWeight.toFixed(2)}</div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-muted-foreground">Rate/kg</div>
+                          <div className="font-semibold">{rate > 0 ? `₹${rate.toFixed(2)}` : "—"}</div>
+                        </div>
+                        <div>
+                          <div className="text-xs text-muted-foreground">Amount</div>
+                          <div className="font-semibold">{totalAmount > 0 ? `₹${totalAmount.toFixed(2)}` : "—"}</div>
+                        </div>
+                      </div>
+                    ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
                         <thead>
@@ -1432,6 +1550,7 @@ export default function SalesPage() {
                         </tfoot>
                       </table>
                     </div>
+                    )}
                     {/* Weight Loss & Bearable Limit Analysis Card */}
                     {selectedCageList.length > 0 && (
                       <div className="border border-orange-200 rounded-lg p-4 bg-orange-50/50 space-y-3">

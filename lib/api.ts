@@ -358,6 +358,10 @@ export interface PurchaseOrder {
   farmerMobile?: string;
   farmLocation?: string;
   vehicleId?: string;
+  purchaseMode?: 'cage' | 'bulk';
+  totalBirds?: number | null;
+  remainingWeight?: number | null;
+  remainingBirds?: number | null;
   totalWeight?: number;
   ratePerKg?: number;
   totalAmount: number;
@@ -389,6 +393,8 @@ export interface CreatePurchaseOrderDto {
   farmLocation?: string;
   vehicleId?: string;
   birdType?: string;
+  purchaseMode?: 'cage' | 'bulk';
+  totalBirds?: number;
   totalWeight?: string;
   ratePerKg?: string;
   notes?: string;
@@ -1435,7 +1441,17 @@ export const purchasesApi = {
     return apiRequest<any>(`/purchases?${params.toString()}`);
   },
 
-  getInvoiceList: () => apiRequest<Array<{ id: string; orderNumber: string; orderDate: string; supplierName: string }>>('/purchases/invoices/list'),
+  getInvoiceList: () => apiRequest<Array<{
+    id: string;
+    orderNumber: string;
+    orderDate: string;
+    supplierName: string;
+    purchaseMode?: 'cage' | 'bulk';
+    totalWeight?: number;
+    totalBirds?: number | null;
+    remainingWeight?: number | null;
+    remainingBirds?: number | null;
+  }>>('/purchases/invoices/list'),
 
   getNextOrderNumber: () => apiRequest<{ nextOrderNumber: string }>('/purchases/generate/next-order-number'),
 

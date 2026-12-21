@@ -96,6 +96,9 @@ export default function PurchasesPage() {
     farmerMobile: "",
     farmLocation: "",
     vehicleId: "",
+    purchaseMode: "cage" as "cage" | "bulk",
+    totalWeight: "",
+    totalBirds: "",
     purchasePaymentStatus: "pending" as "paid" | "pending" | "partial",
     ratePerKg: "",
     transportCharges: "",
@@ -163,6 +166,7 @@ export default function PurchasesPage() {
     orderDate: getTodayIST(),
     dueDate: "", status: "pending" as const, branch: "",
     farmerId: "", farmerMobile: "", farmLocation: "", vehicleId: "",
+    purchaseMode: "cage" as const, totalWeight: "", totalBirds: "",
     purchasePaymentStatus: "pending" as const, ratePerKg: "",
     transportCharges: "", otherCharges: "", notes: "",
   })
@@ -231,6 +235,9 @@ export default function PurchasesPage() {
       farmerMobile: full.farmerMobile || "",
       farmLocation: full.farmLocation || "",
       vehicleId: full.vehicleId || "",
+      purchaseMode: full.purchaseMode === "bulk" ? "bulk" : "cage",
+      totalWeight: String(full.totalWeight || ""),
+      totalBirds: full.totalBirds != null ? String(full.totalBirds) : "",
       purchasePaymentStatus: full.purchasePaymentStatus || "pending",
       ratePerKg: String(full.ratePerKg || ""),
       transportCharges: String(full.transportCharges || ""),
@@ -260,7 +267,10 @@ export default function PurchasesPage() {
   const updatePayment = (i: number, field: keyof PaymentRow, value: string | boolean) => setPayments(prev => prev.map((p, idx) => idx === i ? { ...p, [field]: value } : p))
 
   // Calculations
-  const totalWeight = cages.reduce((s, c) => s + (parseFloat(c.cageWeight) || 0), 0)
+  const isBulkPurchase = formData.purchaseMode === "bulk"
+  const totalWeight = isBulkPurchase
+    ? (parseFloat(formData.totalWeight) || 0)
+    : cages.reduce((s, c) => s + (parseFloat(c.cageWeight) || 0), 0)
   const totalAmount = totalWeight * (parseFloat(formData.ratePerKg) || 0)
   const transportCharges = parseFloat(formData.transportCharges) || 0
   const otherCharges = parseFloat(formData.otherCharges) || 0
@@ -294,10 +304,16 @@ export default function PurchasesPage() {
       toast.error("Farmer name is required")
       return
     }
-    const validCages = cages.filter(c => Number(c.numberOfBirds) > 0 && Number(c.cageWeight) > 0)
-      .map(c => ({ cageId: c.cageId || undefined, numberOfBirds: parseInt(c.numberOfBirds) || 0, cageWeight: parseFloat(c.cageWeight) || 0 }))
-    if (!editingId && validCages.length === 0) {
+    const validCages = isBulkPurchase
+      ? []
+      : cages.filter(c => Number(c.numberOfBirds) > 0 && Number(c.cageWeight) > 0)
+        .map(c => ({ cageId: c.cageId || undefined, numberOfBirds: parseInt(c.numberOfBirds) || 0, cageWeight: parseFloat(c.cageWeight) || 0 }))
+    if (!editingId && !isBulkPurchase && validCages.length === 0) {
       toast.error("Add at least one cage with birds and weight")
+      return
+    }
+    if (!editingId && isBulkPurchase && !(totalWeight > 0)) {
+      toast.error("Enter total weight in kg")
       return
     }
     if (!editingId && !(parseFloat(formData.ratePerKg) > 0)) {
@@ -320,6 +336,8 @@ export default function PurchasesPage() {
         farmerMobile: formData.farmerMobile || undefined,
         farmLocation: formData.farmLocation || undefined,
         vehicleId: formData.vehicleId || undefined,
+        purchaseMode: formData.purchaseMode || "cage",
+        totalBirds: isBulkPurchase && formData.totalBirds ? parseInt(formData.totalBirds, 10) || undefined : undefined,
         totalWeight: String(totalWeight),
         ratePerKg: formData.ratePerKg || undefined,
         transportCharges: formData.transportCharges || undefined,
@@ -426,7 +444,9 @@ export default function PurchasesPage() {
               </tr>
             </thead>
             <tbody>
-              ${cages.length > 0 ? cages.map((c, idx) => `
+              ${purchase.purchaseMode === "bulk"
+                ? `<tr><td>BULK</td><td>${purchase.totalBirds ?? "-"}</td><td>${Number(purchase.totalWeight || 0).toFixed(2)}</td><td>lot</td></tr>`
+                : cages.length > 0 ? cages.map((c, idx) => `
                 <tr>
                   <td>${c.cageId || `CAGE-${idx + 1}`}</td>
                   <td>${c.numberOfBirds || 0}</td>
@@ -573,7 +593,9 @@ export default function PurchasesPage() {
 
   const stats = useMemo(() => ({
     total: totalRecords || summaryTotals.count || filtered.length,
-    totalBirds: filtered.reduce((s, p) => s + (p.cages || []).reduce((cs, c) => cs + Number(c.numberOfBirds || 0), 0), 0),
+    totalBirds: filtered.reduce((s, p) => s + (p.purchaseMode === "bulk"
+      ? Number(p.totalBirds || 0)
+      : (p.cages || []).reduce((cs, c) => cs + Number(c.numberOfBirds || 0), 0)), 0),
     totalValue: summaryTotals.totalAmount || filtered.reduce((s, p) => s + Number(p.netAmount || p.totalAmount || 0), 0),
     totalPaid: summaryTotals.totalPaid || filtered.reduce((s, p) => s + Number(p.totalPaymentMade || 0), 0),
   }), [filtered, summaryTotals, totalRecords])
@@ -696,6 +718,21 @@ export default function PurchasesPage() {
                     </div>
 
                     <div className="space-y-2">
+                      <Label>Purchase type</Label>
+                      <Select
+                        value={formData.purchaseMode}
+                        onValueChange={(v) => setFormData((prev) => ({ ...prev, purchaseMode: v as "cage" | "bulk" }))}
+                        disabled={loading || !!editingId}
+                      >
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="cage">Cage</SelectItem>
+                          <SelectItem value="bulk">Bulk (by kg)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
                       <Label>Attach Bill (PDF/JPG/PNG)</Label>
                       <div className="flex flex-wrap items-center gap-3">
                         <label className={`inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm ${loading ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-gray-50"}`}>
@@ -749,6 +786,7 @@ export default function PurchasesPage() {
                     <CardTitle className="text-green-900 text-base">Section 2: Bird Details (Broiler)</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4 pt-4">
+                    {!isBulkPurchase && (
                     <div className="space-y-3">
                       <div className="hidden sm:grid grid-cols-3 gap-4">
                         <Label className="text-sm font-medium">Cage ID</Label>
@@ -769,12 +807,28 @@ export default function PurchasesPage() {
                         <Plus size={14} className="mr-1" /> Add Cage
                       </Button>
                     </div>
+                    )}
+
+                    {isBulkPurchase && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label>Total Weight (Kg) *</Label>
+                        <Input type="number" step="0.01" value={formData.totalWeight} onChange={e => setFormData(prev => ({ ...prev, totalWeight: e.target.value }))} placeholder="0.00" disabled={loading} onWheel={(e) => e.currentTarget.blur()} />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Birds (optional)</Label>
+                        <Input type="number" value={formData.totalBirds} onChange={e => setFormData(prev => ({ ...prev, totalBirds: e.target.value }))} placeholder="0" disabled={loading} onWheel={(e) => e.currentTarget.blur()} />
+                      </div>
+                    </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {!isBulkPurchase && (
                       <div className="space-y-2">
                         <Label>Total Weight (Kg)</Label>
                         <Input value={totalWeight.toFixed(2)} disabled className="bg-gray-50" />
                       </div>
+                      )}
                       <div className="space-y-2">
                         <Label>Rate per Kg (₹) *</Label>
                         <Input type="number" step="0.01" value={formData.ratePerKg} onChange={e => setFormData(prev => ({ ...prev, ratePerKg: e.target.value }))} placeholder="0.00" disabled={loading} onWheel={(e) => e.currentTarget.blur()}  />
@@ -1026,11 +1080,22 @@ export default function PurchasesPage() {
                   <TableBody>
                     {filtered.map(p => (
                       <TableRow key={p.id}>
-                        <TableCell>{p.orderNumber}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <span>{p.orderNumber}</span>
+                            {p.purchaseMode === "bulk" && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-800">Bulk</span>
+                            )}
+                          </div>
+                        </TableCell>
                         <TableCell>{p.supplierName}</TableCell>
                         <TableCell>{formatDate(p.orderDate)}</TableCell>
                         <TableCell>{Number(p.totalWeight || 0).toFixed(2)} kg</TableCell>
-                        <TableCell>{(p.cages || []).reduce((s: number, c: any) => s + Number(c.numberOfBirds || 0), 0)}</TableCell>
+                        <TableCell>
+                          {p.purchaseMode === "bulk"
+                            ? (p.totalBirds != null ? p.totalBirds : "—")
+                            : (p.cages || []).reduce((s: number, c: any) => s + Number(c.numberOfBirds || 0), 0)}
+                        </TableCell>
                         <TableCell>₹{Number(p.ratePerKg || 0).toFixed(2)}</TableCell>
                         <TableCell>₹{Number(p.netAmount || p.totalAmount || 0).toFixed(2)}</TableCell>
                         <TableCell>
@@ -1127,6 +1192,15 @@ export default function PurchasesPage() {
                     </div>
                   )}
                 </div>
+                {viewingPurchase.purchaseMode === "bulk" && (
+                  <div className="text-xs space-y-1 border rounded p-2 bg-indigo-50">
+                    <div><span className="font-semibold">Type:</span> Bulk lot</div>
+                    <div><span className="font-semibold">Total kg:</span> {Number(viewingPurchase.totalWeight || 0).toFixed(2)}</div>
+                    <div><span className="font-semibold">Birds:</span> {viewingPurchase.totalBirds ?? "—"}</div>
+                    <div><span className="font-semibold">Remaining kg:</span> {viewingPurchase.remainingWeight != null ? Number(viewingPurchase.remainingWeight).toFixed(2) : "—"}</div>
+                    <div><span className="font-semibold">Remaining birds:</span> {viewingPurchase.remainingBirds ?? "—"}</div>
+                  </div>
+                )}
                 {viewingPurchase.cages && viewingPurchase.cages.length > 0 && (
                   <div>
                     <div className="flex flex-col gap-2 items-start sm:flex-row sm:items-center sm:justify-between mb-1">
