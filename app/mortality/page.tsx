@@ -150,6 +150,21 @@ export default function MortalityPage() {
     })
   }, [travelCages, formData.cageIdNumber])
 
+  const isBulkLot =
+    selectedPurchaseFull?.purchaseMode === "bulk" ||
+    formData.cageIdNumber === "BULK"
+
+  const remainingLotKg = Number(selectedPurchaseFull?.remainingWeight ?? selectedPurchaseFull?.totalWeight ?? 0)
+    + (editingId && isBulkLot
+      ? Number(mortalities.find((m) => m.id === editingId)?.weightOfDeadBirds || 0)
+      : 0)
+  const remainingLotBirds = selectedPurchaseFull?.remainingBirds != null || selectedPurchaseFull?.totalBirds != null
+    ? Number(selectedPurchaseFull?.remainingBirds ?? selectedPurchaseFull?.totalBirds ?? 0)
+      + (editingId && isBulkLot
+        ? Number(mortalities.find((m) => m.id === editingId)?.numberOfBirdsDied || 0)
+        : 0)
+    : null
+
   const selectedTravelCage = useMemo(
     () =>
       travelCages.find(
@@ -205,9 +220,12 @@ export default function MortalityPage() {
       try {
         const full = await purchasesApi.getOne(purchase.id)
         setSelectedPurchaseFull(full)
-        const totalBirds = full.cages
-          ? full.cages.reduce((sum, cage) => sum + (cage.numberOfBirds || 0), 0)
-          : calculateTotalBirds(purchase)
+        const isBulk = full.purchaseMode === "bulk"
+        const totalBirds = isBulk
+          ? Number(full.totalBirds || full.remainingBirds || 0)
+          : full.cages
+            ? full.cages.reduce((sum, cage) => sum + (cage.numberOfBirds || 0), 0)
+            : calculateTotalBirds(purchase)
         const rate = full.ratePerKg != null ? String(full.ratePerKg) : ""
         setFormData(prev => ({
           ...prev,
@@ -215,14 +233,18 @@ export default function MortalityPage() {
           purchaseDate: full.orderDate || new Date().toISOString().split("T")[0],
           farmerName: full.supplierName || "",
           farmLocation: full.farmLocation || "",
-          cageIdNumber: "",
+          cageIdNumber: isBulk ? "BULK" : "",
           totalBirdsPurchased: totalBirds.toString(),
           ratePerKg: rate,
           amount: calcAmount(prev.weightOfDeadBirds, rate),
         }))
-        await loadTravelCages(invoiceNo)
+        if (isBulk) setTravelCages([])
+        else await loadTravelCages(invoiceNo)
       } catch {
-        const totalBirds = calculateTotalBirds(purchase)
+        const isBulk = purchase.purchaseMode === "bulk"
+        const totalBirds = isBulk
+          ? Number(purchase.totalBirds || purchase.remainingBirds || 0)
+          : calculateTotalBirds(purchase)
         const rate = purchase.ratePerKg != null ? String(purchase.ratePerKg) : ""
         setFormData(prev => ({
           ...prev,
@@ -230,12 +252,13 @@ export default function MortalityPage() {
           purchaseDate: purchase.orderDate || new Date().toISOString().split("T")[0],
           farmerName: purchase.supplierName || "",
           farmLocation: purchase.farmLocation || "",
-          cageIdNumber: "",
+          cageIdNumber: isBulk ? "BULK" : "",
           totalBirdsPurchased: totalBirds.toString(),
           ratePerKg: rate,
           amount: calcAmount(prev.weightOfDeadBirds, rate),
         }))
-        await loadTravelCages(invoiceNo)
+        if (isBulk) setTravelCages([])
+        else await loadTravelCages(invoiceNo)
       }
     } else {
       setFormData(prev => ({
@@ -258,13 +281,14 @@ export default function MortalityPage() {
       toast.error("Please select From Godown or From Travel Sales")
       return
     }
-    if (!formData.purchaseDate || !formData.numberOfBirdsDied) {
-      toast.error("Please fill date and number of birds died")
+    if (!formData.purchaseDate) {
+      toast.error("Please fill date")
       return
     }
 
     const died = Number.parseInt(formData.numberOfBirdsDied, 10) || 0
-    if (died <= 0) {
+    const deadKg = parseFloat(formData.weightOfDeadBirds) || 0
+    if (!isBulkLot && died <= 0) {
       toast.error("Number of birds died must be greater than 0")
       return
     }
@@ -290,17 +314,32 @@ export default function MortalityPage() {
         toast.error("Please select Purchase Bill No")
         return
       }
-      if (!formData.cageIdNumber) {
-        toast.error("Please select Cage No")
-        return
-      }
-      if (travelCageAvailableBirds <= 0) {
-        toast.error(`Cage ${formData.cageIdNumber} has 0 birds. Cannot record travel sales mortality.`)
-        return
-      }
-      if (died > travelCageAvailableBirds) {
-        toast.error(`Cannot record ${died} birds died. Cage ${formData.cageIdNumber} has only ${travelCageAvailableBirds} birds.`)
-        return
+      if (isBulkLot) {
+        if (!(deadKg > 0)) {
+          toast.error("Enter dead weight in kg for this bulk lot")
+          return
+        }
+        if (deadKg > remainingLotKg + 0.001) {
+          toast.error(`Dead weight exceeds remaining ${remainingLotKg.toFixed(2)} kg`)
+          return
+        }
+        if (remainingLotBirds != null && died > remainingLotBirds) {
+          toast.error(`Cannot record ${died} birds died. Bulk lot has only ${remainingLotBirds} birds remaining.`)
+          return
+        }
+      } else {
+        if (!formData.cageIdNumber) {
+          toast.error("Please select Cage No")
+          return
+        }
+        if (travelCageAvailableBirds <= 0) {
+          toast.error(`Cage ${formData.cageIdNumber} has 0 birds. Cannot record travel sales mortality.`)
+          return
+        }
+        if (died > travelCageAvailableBirds) {
+          toast.error(`Cannot record ${died} birds died. Cage ${formData.cageIdNumber} has only ${travelCageAvailableBirds} birds.`)
+          return
+        }
       }
     }
 
@@ -315,9 +354,9 @@ export default function MortalityPage() {
         purchaseDate: formData.purchaseDate,
         farmerName: isTravel ? (formData.farmerName || "N/A") : "N/A",
         farmLocation: isTravel ? formData.farmLocation || undefined : undefined,
-        cageIdNumber: isTravel ? formData.cageIdNumber : undefined,
-        totalBirdsPurchased: isTravel ? (Number.parseInt(formData.totalBirdsPurchased, 10) || travelCageAvailableBirds || 0) : 0,
-        numberOfBirdsDied: Number.parseInt(formData.numberOfBirdsDied),
+        cageIdNumber: isTravel ? (isBulkLot ? "BULK" : formData.cageIdNumber) : undefined,
+        totalBirdsPurchased: isTravel ? (Number.parseInt(formData.totalBirdsPurchased, 10) || (isBulkLot ? remainingLotBirds || 0 : travelCageAvailableBirds) || 0) : 0,
+        numberOfBirdsDied: died,
         weightOfDeadBirds: weight,
         ratePerKg: rate,
         amount,
@@ -335,6 +374,7 @@ export default function MortalityPage() {
       }
 
       await fetchMortalities()
+      await fetchPurchases()
       await fetchGodownStock()
       resetForm()
       setShowDialog(false)
@@ -394,9 +434,18 @@ export default function MortalityPage() {
         (p) => (p.orderNumber || "").toLowerCase() === mortality.purchaseInvoiceNo.toLowerCase()
       )
       if (purchase) {
-        purchasesApi.getOne(purchase.id).then(setSelectedPurchaseFull).catch(() => {})
+        purchasesApi.getOne(purchase.id).then((full) => {
+          setSelectedPurchaseFull(full)
+          if (full.purchaseMode === "bulk" || (mortality.cageIdNumber || "").toUpperCase() === "BULK") {
+            setTravelCages([])
+          }
+        }).catch(() => {})
       }
-      loadTravelCages(mortality.purchaseInvoiceNo)
+      if ((mortality.cageIdNumber || "").toUpperCase() !== "BULK") {
+        loadTravelCages(mortality.purchaseInvoiceNo)
+      } else {
+        setTravelCages([])
+      }
     } else {
       setTravelCages([])
     }
@@ -584,7 +633,7 @@ export default function MortalityPage() {
                   <td>${mortality.source === 'godown' ? 'From Godown' : 'From Travel Sales'}</td>
                   <td>${mortality.farmerName || "N/A"}</td>
                   <td>${mortality.farmLocation || "N/A"}</td>
-                  <td>${mortality.cageIdNumber || "N/A"}</td>
+                  <td>${(mortality.cageIdNumber || "").toUpperCase() === "BULK" ? "—" : (mortality.cageIdNumber || "N/A")}</td>
                   <td>${(mortality.numberOfBirdsDied || 0).toLocaleString()}</td>
                   <td>${mortality.cause || "N/A"}</td>
                 </tr>
@@ -702,11 +751,21 @@ export default function MortalityPage() {
                           {purchases.map((purchase) => (
                             <SelectItem key={purchase.id} value={purchase.orderNumber}>
                               {purchase.orderNumber} {purchase.supplierName ? `- ${purchase.supplierName}` : ""}
+                              {purchase.purchaseMode === "bulk" ? " (Bulk)" : ""}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
                     </div>
+                    {isBulkLot ? (
+                      <div className="space-y-2">
+                        <Label>Bulk lot stock</Label>
+                        <div className="rounded-md border bg-indigo-50 px-3 py-2 text-sm text-indigo-950">
+                          Remaining: <strong>{remainingLotKg.toFixed(2)} kg</strong>
+                          {remainingLotBirds != null ? <> · <strong>{remainingLotBirds}</strong> birds</> : null}
+                        </div>
+                      </div>
+                    ) : (
                     <div className="space-y-2">
                       <Label>Cage No <span className="text-red-500">*</span></Label>
                       <Select
@@ -741,6 +800,7 @@ export default function MortalityPage() {
                         </p>
                       )}
                     </div>
+                    )}
                   </div>
                 )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -754,7 +814,7 @@ export default function MortalityPage() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Number of Birds Died <span className="text-red-500">*</span></Label>
+                    <Label>Number of Birds Died {isBulkLot ? <span className="text-muted-foreground">(optional)</span> : <span className="text-red-500">*</span>}</Label>
                     <Input
                       type="number"
                       value={formData.numberOfBirdsDied}
@@ -767,7 +827,7 @@ export default function MortalityPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label>Total Weight of Dead Birds (kg)</Label>
+                    <Label>Total Weight of Dead Birds (kg) {isBulkLot ? <span className="text-red-500">*</span> : null}</Label>
                     <Input
                       type="number"
                       step="0.01"
@@ -962,7 +1022,12 @@ export default function MortalityPage() {
                         onClick={() => handleView(mortality)}
                       >
                         <TableCell>{mortality.purchaseDate || "N/A"}</TableCell>
-                        <TableCell>{mortality.source === 'godown' ? 'From Godown' : 'From Travel Sales'}</TableCell>
+                        <TableCell>
+                          {mortality.source === 'godown' ? 'From Godown' : 'From Travel Sales'}
+                          {(mortality.cageIdNumber || "").toUpperCase() === "BULK" && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-800">Bulk</span>
+                          )}
+                        </TableCell>
                         <TableCell>{mortality.numberOfBirdsDied || 0}</TableCell>
                         <TableCell>{mortality.weightOfDeadBirds != null ? Number(mortality.weightOfDeadBirds).toFixed(2) : "—"}</TableCell>
                         <TableCell>{mortality.ratePerKg != null ? `₹${Number(mortality.ratePerKg).toFixed(2)}` : "—"}</TableCell>
@@ -1026,10 +1091,18 @@ export default function MortalityPage() {
                         <Label className="text-muted-foreground">Purchase Bill No</Label>
                         <div className="text-sm font-medium">{viewingMortality.purchaseInvoiceNo || "N/A"}</div>
                       </div>
+                      {(viewingMortality.cageIdNumber || "").toUpperCase() !== "BULK" && (
                       <div className="space-y-2">
                         <Label className="text-muted-foreground">Cage No</Label>
                         <div className="text-sm font-medium">{viewingMortality.cageIdNumber || "N/A"}</div>
                       </div>
+                      )}
+                      {(viewingMortality.cageIdNumber || "").toUpperCase() === "BULK" && (
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Lot</Label>
+                        <div className="text-sm font-medium">Bulk</div>
+                      </div>
+                      )}
                     </>
                   )}
                   <div className="space-y-2">
