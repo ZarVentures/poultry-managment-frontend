@@ -20,6 +20,8 @@ import { toast } from "sonner"
 import { getApiBaseUrl } from "@/lib/api-base-url"
 import { getTodayIST, toLocalYMD, formatDate } from "@/lib/date-utils"
 import { advanceFromOverpayment, derivePaymentStatus } from "@/lib/payment-status"
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypeLabel, birdTypePrintBadge, birdTypeTone } from "@/lib/bird-types"
+import { BirdTypeBadge, BirdTypeOption } from "@/components/bird-type-badge"
 
 const PAYMENT_MODES = ["cash", "upi", "card", "cheque", "bank_transfer"] as const
 type PaymentMode = typeof PAYMENT_MODES[number]
@@ -96,6 +98,7 @@ export default function PurchasesPage() {
     farmerMobile: "",
     farmLocation: "",
     vehicleId: "",
+    birdType: DEFAULT_BIRD_TYPE,
     purchaseMode: "cage" as "cage" | "bulk",
     totalWeight: "",
     totalBirds: "",
@@ -166,7 +169,7 @@ export default function PurchasesPage() {
     orderDate: getTodayIST(),
     dueDate: "", status: "pending" as const, branch: "",
     farmerId: "", farmerMobile: "", farmLocation: "", vehicleId: "",
-    purchaseMode: "cage" as const, totalWeight: "", totalBirds: "",
+    birdType: DEFAULT_BIRD_TYPE, purchaseMode: "cage" as const, totalWeight: "", totalBirds: "",
     purchasePaymentStatus: "pending" as const, ratePerKg: "",
     transportCharges: "", otherCharges: "", notes: "",
   })
@@ -235,6 +238,7 @@ export default function PurchasesPage() {
       farmerMobile: full.farmerMobile || "",
       farmLocation: full.farmLocation || "",
       vehicleId: full.vehicleId || "",
+      birdType: full.birdType || DEFAULT_BIRD_TYPE,
       purchaseMode: full.purchaseMode === "bulk" ? "bulk" : "cage",
       totalWeight: String(full.totalWeight || ""),
       totalBirds: full.totalBirds != null ? String(full.totalBirds) : "",
@@ -336,6 +340,7 @@ export default function PurchasesPage() {
         farmerMobile: formData.farmerMobile || undefined,
         farmLocation: formData.farmLocation || undefined,
         vehicleId: formData.vehicleId || undefined,
+        birdType: formData.birdType || DEFAULT_BIRD_TYPE,
         purchaseMode: formData.purchaseMode || "cage",
         totalBirds: isBulkPurchase && formData.totalBirds ? parseInt(formData.totalBirds, 10) || undefined : undefined,
         totalWeight: String(totalWeight),
@@ -420,6 +425,7 @@ export default function PurchasesPage() {
               <div class="info-item"><span class="label">Phone</span><span class="value">${purchase.farmerMobile || "—"}</span></div>
               <div class="info-item"><span class="label">Location</span><span class="value">${purchase.farmLocation || "—"}</span></div>
               <div class="info-item"><span class="label">Branch</span><span class="value">${(purchase as any).branch || "—"}</span></div>
+              <div class="info-item"><span class="label">Chicken type</span><span class="value">${birdTypePrintBadge(purchase.birdType)}</span></div>
             </div>
           </div>
 
@@ -717,19 +723,38 @@ export default function PurchasesPage() {
                       </div>
                     </div>
 
-                    <div className="space-y-2">
-                      <Label>Purchase type</Label>
-                      <Select
-                        value={formData.purchaseMode}
-                        onValueChange={(v) => setFormData((prev) => ({ ...prev, purchaseMode: v as "cage" | "bulk" }))}
-                        disabled={loading || !!editingId}
-                      >
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="cage">Cage</SelectItem>
-                          <SelectItem value="bulk">Bulk (by kg)</SelectItem>
-                        </SelectContent>
-                      </Select>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label>Purchase type</Label>
+                        <Select
+                          value={formData.purchaseMode}
+                          onValueChange={(v) => setFormData((prev) => ({ ...prev, purchaseMode: v as "cage" | "bulk" }))}
+                          disabled={loading || !!editingId}
+                        >
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="cage">Cage</SelectItem>
+                            <SelectItem value="bulk">Bulk (by kg)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Chicken type *</Label>
+                        <Select
+                          value={formData.birdType}
+                          onValueChange={(v) => setFormData((prev) => ({ ...prev, birdType: v }))}
+                          disabled={loading}
+                        >
+                          <SelectTrigger className={`w-full ${birdTypeTone(formData.birdType).trigger}`}><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {BIRD_TYPES.map((t) => (
+                              <SelectItem key={t.value} value={t.value} className={birdTypeTone(t.value).text}>
+                                <BirdTypeOption value={t.value} />
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
 
                     <div className="space-y-2">
@@ -781,9 +806,9 @@ export default function PurchasesPage() {
                 </Card>
 
                 {/* Section 2: Bird Details */}
-                <Card className="border-green-200">
-                  <CardHeader className="bg-green-50 border-b border-green-100 py-3">
-                    <CardTitle className="text-green-900 text-base">Section 2: Bird Details (Broiler)</CardTitle>
+                <Card className={birdTypeTone(formData.birdType).panel}>
+                  <CardHeader className={`border-b py-3 ${birdTypeTone(formData.birdType).header}`}>
+                    <CardTitle className={`text-base ${birdTypeTone(formData.birdType).title}`}>Section 2: Bird Details ({birdTypeLabel(formData.birdType)})</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4 pt-4">
                     {!isBulkPurchase && (
@@ -1067,6 +1092,7 @@ export default function PurchasesPage() {
                     <TableRow>
                       <TableHead className="font-bold">Purchase Bill No</TableHead>
                       <TableHead className="font-bold">Supplier</TableHead>
+                      <TableHead className="font-bold">Type</TableHead>
                       <TableHead className="font-bold">Date</TableHead>
                       <TableHead className="font-bold">Total Weight</TableHead>
                       <TableHead className="font-bold">Birds</TableHead>
@@ -1089,6 +1115,9 @@ export default function PurchasesPage() {
                           </div>
                         </TableCell>
                         <TableCell>{p.supplierName}</TableCell>
+                        <TableCell>
+                          <BirdTypeBadge value={p.birdType} />
+                        </TableCell>
                         <TableCell>{formatDate(p.orderDate)}</TableCell>
                         <TableCell>{Number(p.totalWeight || 0).toFixed(2)} kg</TableCell>
                         <TableCell>
@@ -1175,6 +1204,7 @@ export default function PurchasesPage() {
                   <div><span className="font-semibold">Bill No:</span> {viewingPurchase.orderNumber}</div>
                   <div><span className="font-semibold">Date:</span> {formatDate(viewingPurchase.orderDate)}</div>
                   <div><span className="font-semibold">Supplier:</span> {viewingPurchase.supplierName}</div>
+                  <div className="flex items-center gap-2"><span className="font-semibold">Chicken type:</span> <BirdTypeBadge value={viewingPurchase.birdType} /></div>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold">Payment Status:</span>
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${paymentStatusClass(viewingPurchase.purchasePaymentStatus)}`}>

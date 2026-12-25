@@ -18,6 +18,8 @@ import { usePermissions } from "@/lib/permissions"
 import { toast } from "sonner"
 import { getTodayIST, toLocalYMD, formatDate } from "@/lib/date-utils"
 import { advanceFromOverpayment, derivePaymentStatus } from "@/lib/payment-status"
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypePrintBadge, birdTypeTone } from "@/lib/bird-types"
+import { BirdTypeBadge, BirdTypeOption } from "@/components/bird-type-badge"
 
 const PAYMENT_MODES = ["cash", "upi", "card", "cheque", "bank_transfer", "advance"] as const
 type PaymentMode = typeof PAYMENT_MODES[number]
@@ -64,6 +66,7 @@ export default function SalesPage() {
     totalBirds?: number | null
     remainingWeight?: number | null
     remainingBirds?: number | null
+    birdType?: string
   }>>([])
   const [purchaseCages, setPurchaseCages] = useState<any[]>([])
   const [billSearch, setBillSearch] = useState("");
@@ -112,6 +115,7 @@ export default function SalesPage() {
     saleMode: "from_vehicle" as "from_vehicle" | "from_godown",
     vehicleId: "",
     productType: "meat" as "meat" | "eggs" | "chicks" | "other",
+    birdType: "",
     ratePerKg: "",
     transportCharges: "",
     loadingCharges: "",
@@ -349,6 +353,10 @@ export default function SalesPage() {
   }
 
   const rate = parseFloat(formData.ratePerKg) || 0
+  const billsForType = useMemo(
+    () => purchaseBills.filter((b) => (b.birdType || DEFAULT_BIRD_TYPE) === formData.birdType),
+    [purchaseBills, formData.birdType],
+  )
   const selectedPurchase = purchaseBills.find(b => b.orderNumber === formData.purchaseBillNo)
   const isBulkSale =
     selectedPurchase?.purchaseMode === 'bulk' ||
@@ -491,7 +499,7 @@ export default function SalesPage() {
     numBirds: "", totalWeight: "",
     saleDate: getTodayIST(),
     retailerId: "", customerName: "", ownerName: "", phone: "", address: "",
-    saleMode: "from_vehicle" as const, vehicleId: "", productType: "meat" as const,
+    saleMode: "from_vehicle" as const, vehicleId: "", productType: "meat" as const, birdType: "",
     ratePerKg: "", transportCharges: "", loadingCharges: "", commission: "",
     otherCharges: "", deductions: "", paymentStatus: "pending" as const, amountReceived: "", notes: "",
   })
@@ -593,6 +601,7 @@ export default function SalesPage() {
       saleMode: full.saleMode || "from_vehicle",
       vehicleId: "",
       productType: (full.productType as any) || "meat",
+      birdType: full.birdType || DEFAULT_BIRD_TYPE,
       ratePerKg: String(full.unitPrice || 0),
       transportCharges: String(full.transportCharges || 0),
       loadingCharges: String(full.loadingCharges || 0),
@@ -653,6 +662,7 @@ export default function SalesPage() {
         saleMode: full.saleMode || "from_vehicle",
         vehicleId: "",
         productType: (full.productType as any) || "meat",
+        birdType: full.birdType || DEFAULT_BIRD_TYPE,
         ratePerKg: String(full.unitPrice || 0),
         transportCharges: String(full.transportCharges || 0),
         loadingCharges: String(full.loadingCharges || 0),
@@ -701,6 +711,10 @@ export default function SalesPage() {
     }
     if (!formData.saleDate) {
       toast.error("Sale date is required")
+      return
+    }
+    if (!formData.birdType) {
+      toast.error("Chicken type is required")
       return
     }
     if (!formData.customerName.trim() || (!editingId && !formData.retailerId)) {
@@ -781,6 +795,7 @@ export default function SalesPage() {
         customerName: formData.customerName,
         saleDate: formData.saleDate,
         productType: formData.productType,
+        birdType: formData.birdType || DEFAULT_BIRD_TYPE,
         quantity: String(totalWeight),
         unit: "kg",
         unitPrice: formData.ratePerKg || "0",
@@ -901,6 +916,10 @@ export default function SalesPage() {
         <div class="customer-line">
           <div class="customer-label">Name</div>
           <div class="customer-value">${sale.customerName || (sale as any).retailerName || "Customer Name"}</div>
+        </div>
+        <div class="customer-line">
+          <div class="customer-label">Type</div>
+          <div class="customer-value">${birdTypePrintBadge((sale as any).birdType)}</div>
         </div>
 
         <table class="invoice-table">
@@ -1109,11 +1128,46 @@ export default function SalesPage() {
                     <CardTitle className="text-blue-900 text-base">Section 1: Header Information</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4 pt-4">
+                    <div className="space-y-2">
+                      <Label>Chicken type *</Label>
+                      <Select
+                        value={formData.birdType || '__none__'}
+                        onValueChange={(v) => {
+                          const next = v === '__none__' ? '' : v
+                          const bill = purchaseBills.find((b) => b.orderNumber === formData.purchaseBillNo)
+                          const billType = bill?.birdType || DEFAULT_BIRD_TYPE
+                          setFormData((f) => ({
+                            ...f,
+                            birdType: next,
+                            purchaseBillNo: next && bill && billType !== next ? '' : f.purchaseBillNo,
+                            cageNo: next && bill && billType !== next ? '' : f.cageNo,
+                          }))
+                          if (next && bill && billType !== next) {
+                            setPurchaseCages([])
+                            setSelectedCageIds(new Set())
+                          }
+                        }}
+                        disabled={loading || isReadOnly}
+                      >
+                        <SelectTrigger className={`w-full ${formData.birdType ? birdTypeTone(formData.birdType).trigger : ""}`}><SelectValue placeholder="Select chicken type" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Select chicken type...</SelectItem>
+                          {BIRD_TYPES.map((t) => (
+                            <SelectItem key={t.value} value={t.value} className={birdTypeTone(t.value).text}>
+                              <BirdTypeOption value={t.value} />
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {formData.birdType ? (
+                        <p className="text-xs text-muted-foreground">Sirf isi type ka stock neeche dikhega.</p>
+                      ) : null}
+                    </div>
                     {/* Purchase Bill No — full width */}
                     <div className="space-y-2">
                       <Label>Purchase Bill No *</Label>
-                      <Select value={formData.purchaseBillNo || '__none__'} onValueChange={handlePurchaseBillChange} disabled={loading || isReadOnly}>
-                        <SelectTrigger><SelectValue placeholder="Select purchase bill" /></SelectTrigger>
+                      <Select value={formData.purchaseBillNo || '__none__'} onValueChange={handlePurchaseBillChange} disabled={loading || isReadOnly || !formData.birdType}>
+                        <SelectTrigger className={`w-full ${formData.birdType ? birdTypeTone(formData.birdType).trigger : ""}`}><SelectValue placeholder={formData.birdType ? "Select purchase bill" : "Select chicken type first"} /></SelectTrigger>
                         <SelectContent className="max-h-60 overflow-y-auto">
                           {/* Search box inside dropdown */}
                           <div className="px-2 py-1 sticky top-0 bg-white z-10">
@@ -1126,16 +1180,21 @@ export default function SalesPage() {
                             />
                           </div>
                           <SelectItem value="__none__">Select purchase bill...</SelectItem>
-                          {(billSearch.trim() ? purchaseBills.filter(b =>
+                          {(billSearch.trim() ? billsForType.filter(b =>
                             b.orderNumber.toLowerCase().includes(billSearch.toLowerCase()) ||
                             b.supplierName.toLowerCase().includes(billSearch.toLowerCase())
-                          ) : purchaseBills).map(b => (
+                          ) : billsForType).map(b => (
                             <SelectItem key={b.id} value={b.orderNumber}>
                               {b.orderNumber} — {b.supplierName}{b.purchaseMode === 'bulk' ? ' (Bulk)' : ''}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
+                      {formData.birdType && billsForType.length === 0 ? (
+                        <p className={`rounded-md border px-3 py-2 text-xs ${birdTypeTone(formData.birdType).panel} ${birdTypeTone(formData.birdType).title}`}>
+                          Is chicken type ka stock nahi hai.
+                        </p>
+                      ) : null}
                     </div>
                     {/* Sale No + Sale Date — 2 col */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1217,10 +1276,10 @@ export default function SalesPage() {
                       })
 
                       return (
-                        <div className="border rounded-lg p-3 bg-blue-50 space-y-2">
+                        <div className={`border rounded-lg p-3 space-y-2 ${formData.birdType ? birdTypeTone(formData.birdType).panel : "bg-blue-50"}`}>
                           <div className="flex items-center justify-between">
                             <div>
-                              <Label className="text-blue-900 font-semibold">
+                              <Label className={`font-semibold ${formData.birdType ? birdTypeTone(formData.birdType).title : "text-blue-900"}`}>
                                 Cages from {formData.purchaseBillNo}
                               </Label>
                               <p className="text-xs text-muted-foreground mt-0.5">
@@ -1837,6 +1896,7 @@ export default function SalesPage() {
                     <TableRow>
                       <TableHead className="font-bold">Sale No</TableHead>
                       <TableHead className="font-bold">Purchase Bill</TableHead>
+                      <TableHead className="font-bold">Type</TableHead>
                       <TableHead className="font-bold">Date</TableHead>
                       <TableHead className="font-bold">Customer</TableHead>
                       <TableHead className="font-bold">Mode</TableHead>
@@ -1856,6 +1916,9 @@ export default function SalesPage() {
                       <TableRow key={s.id}>
                         <TableCell>{(s as any).saleNo || '-'}</TableCell>
                         <TableCell>{(s as any).purchaseBillNo || '-'}</TableCell>
+                        <TableCell>
+                          <BirdTypeBadge value={s.birdType} />
+                        </TableCell>
                         <TableCell>{formatDate(s.saleDate)}</TableCell>
                         <TableCell>{s.customerName}</TableCell>
                         <TableCell><span className="text-xs px-2 py-0.5 rounded bg-gray-100 dark:bg-slate-700 dark:text-slate-200">{s.saleMode === 'from_vehicle' ? 'Vehicle' : 'Godown'}</span></TableCell>

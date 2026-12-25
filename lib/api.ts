@@ -215,6 +215,7 @@ export interface Sale {
   saleDate: string;
   saleMode: 'from_vehicle' | 'from_godown';
   productType: 'eggs' | 'meat' | 'chicks' | 'other';
+  birdType?: string;
   quantity: number;
   unit?: string;
   unitPrice: number;
@@ -246,6 +247,7 @@ export interface CreateSaleDto {
   saleDate: string;
   saleMode: 'from_vehicle' | 'from_godown';
   productType: 'eggs' | 'meat' | 'chicks' | 'other';
+  birdType?: string;
   quantity: string;
   unit?: string;
   unitPrice: string;
@@ -358,6 +360,7 @@ export interface PurchaseOrder {
   farmerMobile?: string;
   farmLocation?: string;
   vehicleId?: string;
+  birdType?: string;
   purchaseMode?: 'cage' | 'bulk';
   totalBirds?: number | null;
   remainingWeight?: number | null;
@@ -1447,6 +1450,7 @@ export const purchasesApi = {
     orderDate: string;
     supplierName: string;
     purchaseMode?: 'cage' | 'bulk';
+    birdType?: string;
     totalWeight?: number;
     totalBirds?: number | null;
     remainingWeight?: number | null;
