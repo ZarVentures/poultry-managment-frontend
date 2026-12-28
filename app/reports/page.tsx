@@ -7,14 +7,77 @@ import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Download, Table as TableIcon, BarChart3, PieChart as PieChartIcon, FileText, IndianRupee, TrendingDown, TrendingUp, Receipt, Wallet, Percent, ShoppingCart, Bird, Weight, CheckCircle, Package, PackagePlus, AlertTriangle, Clock, Skull, Calculator, AlertCircle, Users, Home, Tag, MinusCircle, Scale } from "lucide-react"
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import { toast } from "sonner"
 import { getApiBaseUrl } from "@/lib/api-base-url"
 import { mortalityApi } from "@/lib/api"
 import { formatDate, toDateOnlyString } from "@/lib/date-utils"
+import { BirdTypeBadge, BirdTypeOption } from "@/components/bird-type-badge"
+import { BIRD_TYPES, birdTypeLabel, birdTypeTone, normalizeBirdTypeUi } from "@/lib/bird-types"
 
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8', '#82CA9D']
+
+const rowBirdType = (row: any) =>
+  normalizeBirdTypeUi(row?.birdType || row?.purchaseOrder?.birdType)
+
+const matchesChickenType = (filter: string, row: any) =>
+  filter === 'all' || rowBirdType(row) === filter
+
+function typeBreakdown(
+  rows: any[],
+  birdsOf: (row: any) => number,
+  weightOf: (row: any) => number,
+  amountOf: (row: any) => number,
+) {
+  return BIRD_TYPES.map(({ value, label }) => {
+    const typed = rows.filter((row) => rowBirdType(row) === value)
+    return {
+      birdType: value,
+      label,
+      count: typed.length,
+      birds: typed.reduce((sum, row) => sum + birdsOf(row), 0),
+      weight: typed.reduce((sum, row) => sum + weightOf(row), 0),
+      amount: typed.reduce((sum, row) => sum + amountOf(row), 0),
+    }
+  }).filter((row) => row.count > 0)
+}
+
+function ChickenTypeBreakdown({
+  rows,
+}: {
+  rows: { birdType: string; label: string; count: number; birds: number; weight: number; amount: number }[]
+}) {
+  if (!rows.length) return null
+  return (
+    <div className="overflow-x-auto">
+      <p className="text-sm font-medium mb-2">Chicken type totals</p>
+      <Table className="min-w-[520px]">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Chicken Type</TableHead>
+            <TableHead className="text-right">Count</TableHead>
+            <TableHead className="text-right">Birds</TableHead>
+            <TableHead className="text-right">Weight</TableHead>
+            <TableHead className="text-right">Amount</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow key={row.birdType}>
+              <TableCell><BirdTypeBadge value={row.birdType} /></TableCell>
+              <TableCell className="text-right">{row.count}</TableCell>
+              <TableCell className="text-right">{row.birds}</TableCell>
+              <TableCell className="text-right">{row.weight.toFixed(2)} kg</TableCell>
+              <TableCell className="text-right">₹{row.amount.toFixed(2)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
 
 const isWeightLossFormulaRow = (row: any) => {
   const text = [
@@ -32,6 +95,7 @@ type ViewMode = 'table' | 'chart' | 'pie'
 export default function ReportsPage() {
   const [startDate, setStartDate] = useState<string>("")
   const [endDate, setEndDate] = useState<string>("")
+  const [chickenTypeFilter, setChickenTypeFilter] = useState<string>("all")
   const [loading, setLoading] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>('table')
 
@@ -100,10 +164,11 @@ export default function ReportsPage() {
     const { default: autoTable } = await import('jspdf-autotable')
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
     const dateLabel = `${startDate} to ${endDate}`
+    const typeLabel = chickenTypeFilter === 'all' ? 'All chicken types' : birdTypeLabel(chickenTypeFilter)
     doc.setFontSize(16)
     doc.text('Business Reports', 14, 20)
     doc.setFontSize(10)
-    doc.text(`Date Range: ${dateLabel}`, 14, 28)
+    doc.text(`Date Range: ${dateLabel}  |  Chicken Type: ${typeLabel}`, 14, 28)
     let y = 34
 
     const noData = (cols: number) => [[...(new Array(cols - 1).fill('')), 'No Data Available']]
@@ -127,14 +192,15 @@ export default function ReportsPage() {
 
     sections.push({
       title: 'Purchases',
-      headers: ['Order #', 'Date', 'Supplier', 'Birds', 'Weight', 'Rate/KG', 'Amount', 'Paid Amount', 'Balance', 'Status'],
-      rows: purchaseData?.purchases?.length
-        ? purchaseData.purchases.map((p: any) => {
+      headers: ['Order #', 'Date', 'Supplier', 'Type', 'Birds', 'Weight', 'Rate/KG', 'Amount', 'Paid Amount', 'Balance', 'Status'],
+      rows: purchaseRows.length
+        ? purchaseRows.map((p: any) => {
             const amount = parseFloat(p.netAmount || p.totalAmount || 0)
             const paid = parseFloat(p.totalPaymentMade || 0)
             const balance = p.balanceAmount != null && p.balanceAmount !== '' ? parseFloat(p.balanceAmount) : Math.max(0, amount - paid)
             return [
               p.orderNumber || '', new Date(p.orderDate).toLocaleDateString('en-GB'), p.supplierName || '',
+              birdTypeLabel(rowBirdType(p)),
               String(p.numberOfBirds || p.totalBirds || 0),
               `${(parseFloat(p.totalWeight) || parseFloat(p.quantity) || 0).toFixed(2)} kg`,
               `Rs. ${parseFloat(p.ratePerKg || 0).toFixed(2)}`,
@@ -144,12 +210,12 @@ export default function ReportsPage() {
               p.purchasePaymentStatus || '',
             ]
           })
-        : noData(10),
+        : noData(11),
     })
 
     sections.push({
       title: 'Sales',
-      headers: ['Bill No', 'Date', 'Customer', 'Birds', 'Weight', 'Rate/KG', 'Amount', 'Paid Amount', 'Balance', 'Total Amount', 'Status'],
+      headers: ['Bill No', 'Date', 'Customer', 'Type', 'Birds', 'Weight', 'Rate/KG', 'Amount', 'Paid Amount', 'Balance', 'Total Amount', 'Status'],
       rows: salesRows.length
         ? salesRows.map((s: any) => {
             const amount = parseFloat(s.netAmount || 0)
@@ -157,6 +223,7 @@ export default function ReportsPage() {
             const totalAmount = parseFloat(s.totalAmount || s.grossAmount || amount || 0)
             return [
               s.invoiceNumber || '', new Date(s.saleDate).toLocaleDateString('en-GB'), s.customerName || '',
+              birdTypeLabel(rowBirdType(s)),
               String(s.totalBirds || s.numberOfBirds || 0),
               `${(parseFloat(s.totalWeight) || parseFloat(s.quantity) || 0).toFixed(2)} kg`,
               `Rs. ${parseFloat(s.unitPrice || 0).toFixed(2)}`,
@@ -167,15 +234,16 @@ export default function ReportsPage() {
               s.paymentStatus || '',
             ]
           })
-        : noData(11),
+        : noData(12),
     })
 
     sections.push({
       title: 'Godown Inward',
-      headers: ['Inward No', 'Date', 'Supplier', 'Birds', 'Weight', 'Rate/KG', 'Amount', 'Paid Amount', 'Weight Loss'],
-      rows: godownInwardData?.entries?.length
-        ? godownInwardData.entries.map((e: any) => [
+      headers: ['Inward No', 'Date', 'Supplier', 'Type', 'Birds', 'Weight', 'Rate/KG', 'Amount', 'Paid Amount', 'Weight Loss'],
+      rows: godownInwardRows.length
+        ? godownInwardRows.map((e: any) => [
             e.inwardNo || '', new Date(e.entryDate).toLocaleDateString('en-GB'), e.supplierName || '',
+            birdTypeLabel(rowBirdType(e)),
             String(e.birds || e.numberOfBirds || 0),
             `${parseFloat(e.weight || e.actualWeight || e.totalWeight || 0).toFixed(2)} kg`,
             `Rs. ${parseFloat(e.ratePerKg || 0).toFixed(2)}`,
@@ -183,7 +251,7 @@ export default function ReportsPage() {
             `Rs. ${parseFloat(e.paidAmount || 0).toFixed(2)}`,
             `${parseFloat(e.weightLoss || 0).toFixed(2)} kg`,
           ])
-        : noData(9),
+        : noData(10),
     })
 
     const wlNum = (v: any) => {
@@ -194,9 +262,9 @@ export default function ReportsPage() {
     sections.push({
       title: 'Weight Loss (Total & Part-wise)',
       headers: ['Part', 'Documents', 'Birds', 'From Weight', 'Recorded Weight', 'Weight Loss', 'Loss %'],
-      rows: weightLossData?.byChannel?.length
+      rows: weightLossChannels.length
         ? [
-            ...weightLossData.byChannel.map((c: any) => [
+            ...weightLossChannels.map((c: any) => [
               c.label || '',
               String(c.documents || 0),
               String(c.birds || 0),
@@ -207,29 +275,28 @@ export default function ReportsPage() {
             ]),
             [
               'Total',
-              String((weightLossData.byChannel || []).reduce((s: number, c: any) => s + wlNum(c.documents), 0)),
-              String(weightLossData.summary?.totalBirds || 0),
-              `${wlNum(weightLossData.summary?.totalPurchaseWeight).toFixed(2)} kg`,
-              `${wlNum(weightLossData.summary?.totalRecordedWeight).toFixed(2)} kg`,
-              `${wlNum(weightLossData.summary?.totalLoss).toFixed(2)} kg`,
-              `${wlNum(weightLossData.summary?.lossPercent).toFixed(2)}%`,
+              String(weightLossChannels.reduce((s: number, c: any) => s + wlNum(c.documents), 0)),
+              String(weightLossSummary?.totalBirds || 0),
+              `${wlNum(weightLossSummary?.totalPurchaseWeight).toFixed(2)} kg`,
+              `${wlNum(weightLossSummary?.totalRecordedWeight).toFixed(2)} kg`,
+              `${wlNum(weightLossSummary?.totalLoss).toFixed(2)} kg`,
+              `${wlNum(weightLossSummary?.lossPercent).toFixed(2)}%`,
             ],
           ]
         : noData(7),
     })
 
-    if (weightLossData?.details?.length) {
-      const detailRows = weightLossData.details.filter((r: any) => !isWeightLossFormulaRow(r))
-      if (detailRows.length) {
+    if (weightLossDetails.length) {
       sections.push({
         title: 'Weight Loss Details',
-        headers: ['Part', 'Document No', 'Date', 'Party', 'Purchase Bill', 'Birds', 'From Weight', 'Recorded Weight', 'Weight Loss', 'Loss %'],
-        rows: detailRows.map((r: any) => [
+        headers: ['Part', 'Document No', 'Date', 'Party', 'Purchase Bill', 'Type', 'Birds', 'From Weight', 'Recorded Weight', 'Weight Loss', 'Loss %'],
+        rows: weightLossDetails.map((r: any) => [
           r.channelLabel || r.channel || '',
           r.documentNo || '',
           r.date ? new Date(r.date).toLocaleDateString('en-GB') : '',
           r.party || '',
           r.purchaseBillNo || '',
+          birdTypeLabel(rowBirdType(r)),
           String(r.birds || 0),
           `${wlNum(r.purchaseWeight).toFixed(2)} kg`,
           r.recordedWeight == null ? 'Not weighed' : `${wlNum(r.recordedWeight).toFixed(2)} kg`,
@@ -237,18 +304,18 @@ export default function ReportsPage() {
           r.lossPercent == null ? 'Not weighed' : `${wlNum(r.lossPercent).toFixed(2)}%`,
         ]),
       })
-      }
     }
 
     sections.push({
       title: 'Godown Sales',
-      headers: ['Bill No', 'Date', 'Customer', 'Birds', 'Weight', 'Rate/KG', 'Amount', 'Paid Amount', 'Balance', 'Total Amount', 'Status'],
-      rows: godownSalesData?.sales?.length
-        ? godownSalesData.sales.map((s: any) => {
+      headers: ['Bill No', 'Date', 'Customer', 'Type', 'Birds', 'Weight', 'Rate/KG', 'Amount', 'Paid Amount', 'Balance', 'Total Amount', 'Status'],
+      rows: godownSalesRows.length
+        ? godownSalesRows.map((s: any) => {
             const totalAmount = parseFloat(s.totalAmount || 0)
             const paid = parseFloat(s.amountReceived || 0)
             return [
               s.invoiceNumber || s.saleNo || '', new Date(s.saleDate).toLocaleDateString('en-GB'), s.customerName || '',
+              birdTypeLabel(rowBirdType(s)),
               String(s.numberOfBirds || 0),
               `${parseFloat(s.totalWeight || 0).toFixed(2)} kg`,
               `Rs. ${parseFloat(s.ratePerKg || 0).toFixed(2)}`,
@@ -259,22 +326,21 @@ export default function ReportsPage() {
               s.paymentStatus || '',
             ]
           })
-        : noData(11),
+        : noData(12),
     })
-
-    const mortalityRowsForExport = filterMortalityRows(Array.isArray(mortalityData) ? mortalityData : mortalityData?.records || [])
 
     sections.push({
       title: 'Mortality',
-      headers: ['Date', 'Birds Died', 'Weight (kg)', 'Amount'],
-      rows: mortalityRowsForExport.length
-        ? mortalityRowsForExport.map((record: any) => [
+      headers: ['Date', 'Type', 'Birds Died', 'Weight (kg)', 'Amount'],
+      rows: mortalityRows.length
+        ? mortalityRows.map((record: any) => [
             formatDate(record.purchaseDate || record.mortalityDate || record.createdAt || ''),
+            birdTypeLabel(rowBirdType(record)),
             String(parseFloat(record.numberOfBirdsDied || record.mortalityBirds || 0).toFixed(0)),
             `${parseFloat(record.weightOfDeadBirds || record.mortalityWeight || 0).toFixed(2)} kg`,
             `Rs. ${parseFloat(record.amount || record.mortalityDeduction || 0).toFixed(2)}`,
           ])
-        : noData(4),
+        : noData(5),
     })
 
     sections.push({
@@ -282,12 +348,27 @@ export default function ReportsPage() {
       headers: ['Metric', 'Value'],
       rows: stockData
         ? [
-            ['Birds in Godown', String(stockData.godown?.currentStock ?? 0)],
-            ['Bird Weight', `${(stockData.godown?.currentWeight ?? 0).toFixed(2)} kg`],
-            ['Bird Value', `Rs. ${godownStockFromQty.toFixed(2)}`],
+            ['Birds in Godown', String(stockView.currentStock ?? 0)],
+            ['Bird Weight', `${(stockView.currentWeight ?? 0).toFixed(2)} kg`],
+            ['Bird Value', `Rs. ${Number(stockView.currentValue || 0).toFixed(2)}`],
           ]
         : noData(2),
     })
+
+    if (chickenTypeFilter === 'all' && stockByType.some((row: any) => n(row.birds) > 0 || n(row.weight) > 0)) {
+      sections.push({
+        title: 'Stock by Chicken Type',
+        headers: ['Chicken Type', 'Birds', 'Weight', 'Value'],
+        rows: stockByType
+          .filter((row: any) => n(row.birds) > 0 || n(row.weight) > 0)
+          .map((row: any) => [
+            birdTypeLabel(row.birdType),
+            String(row.birds || 0),
+            `${n(row.weight).toFixed(2)} kg`,
+            `Rs. ${n(row.value).toFixed(2)}`,
+          ]),
+      })
+    }
 
     if (stockData?.inventory?.length) {
       sections.push({
@@ -330,8 +411,8 @@ export default function ReportsPage() {
     sections.push({
       title: 'Farm-wise Profit',
       headers: ['Farmer', 'Orders', 'Total Cost', 'Weight'],
-      rows: farmWiseData?.farms?.length
-        ? farmWiseData.farms.map((f: any) => [
+      rows: farmReport?.farms?.length
+        ? farmReport.farms.map((f: any) => [
             f.farmerName || '', String(f.totalOrders || 0), `Rs. ${(f.totalCost || 0).toFixed(2)}`, `${(f.totalWeight || 0).toFixed(2)} kg`,
           ])
         : noData(4),
@@ -340,8 +421,8 @@ export default function ReportsPage() {
     sections.push({
       title: 'Customer-wise Sales',
       headers: ['Customer', 'Sales', 'Revenue', 'Quantity'],
-      rows: customerWiseData?.customers?.length
-        ? customerWiseData.customers.map((c: any) => [
+      rows: customerReport?.customers?.length
+        ? customerReport.customers.map((c: any) => [
             c.customerName || '', String(c.totalSales || 0), `Rs. ${(c.totalRevenue || 0).toFixed(2)}`, `${(c.totalQuantity || 0).toFixed(2)}`,
           ])
         : noData(4),
@@ -425,7 +506,7 @@ export default function ReportsPage() {
   }
 
   const salesRows = (salesData?.sales || []).filter(
-    (s: any) => String(s.saleMode || 'from_vehicle') !== 'from_godown',
+    (s: any) => String(s.saleMode || 'from_vehicle') !== 'from_godown' && matchesChickenType(chickenTypeFilter, s),
   )
   const n = (v: any) => {
     const x = Number(v)
@@ -466,7 +547,7 @@ export default function ReportsPage() {
     totalPartial: salesSummaryDerived.totalPartial,
   }
 
-  const purchaseRows = purchaseData?.purchases || []
+  const purchaseRows = (purchaseData?.purchases || []).filter((p: any) => matchesChickenType(chickenTypeFilter, p))
   const purchaseSummaryDerived = {
     totalOrders: purchaseRows.length,
     totalBirds: purchaseRows.reduce((sum: number, p: any) => sum + n(p.totalBirds || p.numberOfBirds || p.birds || p.quantity), 0),
@@ -478,19 +559,20 @@ export default function ReportsPage() {
   }
 
   const purchaseSummary = {
-    totalOrders: n(purchaseData?.summary?.totalOrders) > 0 ? n(purchaseData?.summary?.totalOrders) : purchaseSummaryDerived.totalOrders,
-    totalBirds: n(purchaseData?.summary?.totalBirds || purchaseData?.summary?.numberOfBirds) > 0 ? n(purchaseData?.summary?.totalBirds || purchaseData?.summary?.numberOfBirds) : purchaseSummaryDerived.totalBirds,
-    totalWeight: n(purchaseData?.summary?.totalWeight || purchaseData?.summary?.totalQuantity) > 0 ? n(purchaseData?.summary?.totalWeight || purchaseData?.summary?.totalQuantity) : purchaseSummaryDerived.totalWeight,
-    totalAmount: n(purchaseData?.summary?.totalNetAmount || purchaseData?.summary?.totalAmount || purchaseData?.summary?.amount) > 0 ? n(purchaseData?.summary?.totalNetAmount || purchaseData?.summary?.totalAmount || purchaseData?.summary?.amount) : purchaseSummaryDerived.totalAmount,
-    totalPaid: n(purchaseData?.summary?.totalPaid) > 0 ? n(purchaseData?.summary?.totalPaid) : purchaseSummaryDerived.totalPaid,
-    totalPending: n(purchaseData?.summary?.totalPending) > 0 ? n(purchaseData?.summary?.totalPending) : purchaseSummaryDerived.totalPending,
+    totalOrders: purchaseSummaryDerived.totalOrders,
+    totalBirds: purchaseSummaryDerived.totalBirds,
+    totalWeight: purchaseSummaryDerived.totalWeight,
+    totalAmount: purchaseSummaryDerived.totalAmount,
+    totalPaid: purchaseSummaryDerived.totalPaid,
+    totalPending: purchaseSummaryDerived.totalPending,
+    totalPartial: purchaseSummaryDerived.totalPartial,
   }
 
-  const godownSalesRows = godownSalesData?.sales || []
+  const godownSalesRows = (godownSalesData?.sales || []).filter((s: any) => matchesChickenType(chickenTypeFilter, s))
   const godownSalesSummary = {
-    totalSales: n(godownSalesData?.summary?.totalSales) > 0 ? n(godownSalesData?.summary?.totalSales) : godownSalesRows.length,
-    totalAmount: n(godownSalesData?.summary?.totalAmount) > 0 ? n(godownSalesData?.summary?.totalAmount) : godownSalesRows.reduce((sum: number, s: any) => sum + n(s.totalAmount || s.amount || s.netAmount), 0),
-    totalBirds: n(godownSalesData?.summary?.totalBirds || godownSalesData?.summary?.numberOfBirds) > 0 ? n(godownSalesData?.summary?.totalBirds || godownSalesData?.summary?.numberOfBirds) : godownSalesRows.reduce((sum: number, s: any) => sum + n(s.numberOfBirds || s.totalBirds || s.birds || s.quantity), 0),
+    totalSales: godownSalesRows.length,
+    totalAmount: godownSalesRows.reduce((sum: number, s: any) => sum + n(s.totalAmount || s.amount || s.netAmount), 0),
+    totalBirds: godownSalesRows.reduce((sum: number, s: any) => sum + n(s.numberOfBirds || s.totalBirds || s.birds || s.quantity), 0),
   }
 
   const vehicleRevenue = salesSummary.totalRevenue
@@ -543,23 +625,92 @@ export default function ReportsPage() {
       }
     : customerWiseData
 
-  const godownInwardRows = godownInwardData?.entries || []
+  const farmMap: Record<string, { farmerName: string; totalOrders: number; totalCost: number; totalWeight: number }> = {}
+  purchaseRows.forEach((p: any) => {
+    const key = p.farmerId || p.supplierName || 'Unknown'
+    if (!farmMap[key]) farmMap[key] = { farmerName: p.supplierName || 'Unknown', totalOrders: 0, totalCost: 0, totalWeight: 0 }
+    farmMap[key].totalOrders += 1
+    farmMap[key].totalCost += n(p.netAmount || p.totalAmount)
+    farmMap[key].totalWeight += n(p.totalWeight || p.quantity)
+  })
+  const derivedFarms = Object.values(farmMap).sort((a, b) => b.totalCost - a.totalCost)
+  const farmReport = purchaseData
+    ? {
+        farms: derivedFarms,
+        summary: {
+          totalFarms: derivedFarms.length,
+          totalCost: derivedFarms.reduce((sum, f) => sum + f.totalCost, 0),
+          totalOrders: purchaseRows.length,
+        },
+      }
+    : farmWiseData
+
+  const godownInwardRows = (godownInwardData?.entries || []).filter((e: any) => matchesChickenType(chickenTypeFilter, e))
   const godownInwardSummary = {
-    totalEntries: n(godownInwardData?.summary?.totalEntries) > 0 ? n(godownInwardData?.summary?.totalEntries) : godownInwardRows.length,
-    totalBirds: n(godownInwardData?.summary?.totalBirds) > 0 ? n(godownInwardData?.summary?.totalBirds) : godownInwardRows.reduce((sum: number, e: any) => sum + n(e.birds || e.numberOfBirds), 0),
-    totalWeight: n(godownInwardData?.summary?.totalWeight) > 0 ? n(godownInwardData?.summary?.totalWeight) : godownInwardRows.reduce((sum: number, e: any) => sum + n(e.weight || e.actualWeight || e.totalWeight), 0),
-    totalAmount: n(godownInwardData?.summary?.totalAmount) > 0 ? n(godownInwardData?.summary?.totalAmount) : godownInwardRows.reduce((sum: number, e: any) => sum + n(e.amount || e.totalAmount), 0),
-    totalWeightLoss: n(godownInwardData?.summary?.totalWeightLoss) > 0 ? n(godownInwardData?.summary?.totalWeightLoss) : godownInwardRows.reduce((sum: number, e: any) => sum + n(e.weightLoss), 0),
+    totalEntries: godownInwardRows.length,
+    totalBirds: godownInwardRows.reduce((sum: number, e: any) => sum + n(e.birds || e.numberOfBirds), 0),
+    totalWeight: godownInwardRows.reduce((sum: number, e: any) => sum + n(e.weight || e.actualWeight || e.totalWeight), 0),
+    totalAmount: godownInwardRows.reduce((sum: number, e: any) => sum + n(e.amount || e.totalAmount), 0),
+    totalWeightLoss: godownInwardRows.reduce((sum: number, e: any) => sum + n(e.weightLoss), 0),
   }
 
-  const weightLossSummary = weightLossData?.summary || {}
-  const weightLossChannels = weightLossData?.byChannel || []
-  const weightLossDetails = (weightLossData?.details || []).filter((row: any) => !isWeightLossFormulaRow(row))
+  const summarizeWeightLossChannel = (key: string, label: string, rows: any[]) => {
+    const birds = rows.reduce((sum: number, row: any) => sum + n(row.birds), 0)
+    const purchaseWeight = rows.reduce((sum: number, row: any) => sum + n(row.purchaseWeight), 0)
+    const recordedWeight = rows.reduce((sum: number, row: any) => sum + n(row.recordedWeight), 0)
+    const measured = rows.filter((row: any) => row.weightLoss != null && Number.isFinite(Number(row.weightLoss)))
+    const weightLoss = measured.reduce((sum: number, row: any) => sum + n(row.weightLoss), 0)
+    return {
+      key,
+      label,
+      documents: rows.length,
+      birds,
+      purchaseWeight,
+      recordedWeight,
+      weightLoss,
+      unmeasuredLosses: rows.length - measured.length,
+      lossPercent: purchaseWeight > 0 ? (weightLoss / purchaseWeight) * 100 : 0,
+    }
+  }
+  const allWeightLossDetails = (weightLossData?.details || []).filter((row: any) => !isWeightLossFormulaRow(row))
+  const weightLossDetails = allWeightLossDetails.filter((row: any) => matchesChickenType(chickenTypeFilter, row))
+  const weightLossChannels = chickenTypeFilter === 'all'
+    ? (weightLossData?.byChannel || [])
+    : [
+        summarizeWeightLossChannel('vehicle_sales', 'Sales', weightLossDetails.filter((row: any) => row.channel === 'vehicle_sales')),
+        summarizeWeightLossChannel('bulk_lots', 'Bulk lots', weightLossDetails.filter((row: any) => row.channel === 'bulk_lots')),
+        summarizeWeightLossChannel('godown_inward', 'Godown Inward', weightLossDetails.filter((row: any) => row.channel === 'godown_inward')),
+        summarizeWeightLossChannel('godown_sales', 'Godown Sales', weightLossDetails.filter((row: any) => row.channel === 'godown_sales')),
+        summarizeWeightLossChannel('godown_mortality', 'Godown Mortality', weightLossDetails.filter((row: any) => row.channel === 'godown_mortality')),
+      ]
+  const weightLossSummary = chickenTypeFilter === 'all'
+    ? (weightLossData?.summary || {})
+    : {
+        totalLoss: weightLossChannels.reduce((sum: number, c: any) => sum + n(c.weightLoss), 0),
+        totalBirds: weightLossChannels.reduce((sum: number, c: any) => sum + n(c.birds), 0),
+        totalPurchaseWeight: weightLossChannels.reduce((sum: number, c: any) => sum + n(c.purchaseWeight), 0),
+        totalRecordedWeight: weightLossChannels.reduce((sum: number, c: any) => sum + n(c.recordedWeight), 0),
+        lossPercent: 0,
+        vehicleSalesLoss: n(weightLossChannels.find((c: any) => c.key === 'vehicle_sales')?.weightLoss),
+        godownInwardLoss: n(weightLossChannels.find((c: any) => c.key === 'godown_inward')?.weightLoss),
+        godownSalesLoss: n(weightLossChannels.find((c: any) => c.key === 'godown_sales')?.weightLoss),
+        godownMortalityLoss: n(weightLossChannels.find((c: any) => c.key === 'godown_mortality')?.weightLoss),
+        godownWeightLoss: 0,
+        godownWeightLossCost: 0,
+        godownWeightLossPercent: 0,
+      }
+  if (chickenTypeFilter !== 'all') {
+    weightLossSummary.lossPercent = n(weightLossSummary.totalPurchaseWeight) > 0
+      ? (n(weightLossSummary.totalLoss) / n(weightLossSummary.totalPurchaseWeight)) * 100
+      : 0
+  }
   const weightLossPieData = weightLossChannels
     .map((c: any) => ({ name: c.label || c.key, value: n(c.weightLoss) }))
     .filter((d: any) => d.value > 0)
 
   const mortalityRows = filterMortalityRows(Array.isArray(mortalityData) ? mortalityData : mortalityData?.records || [])
+    .map((record: any) => ({ ...record, birdType: rowBirdType(record) }))
+    .filter((record: any) => matchesChickenType(chickenTypeFilter, record))
   const getMortalityFieldValue = (row: any, keys: string[]) => {
     for (const key of keys) {
       const value = row?.[key]
@@ -585,13 +736,28 @@ export default function ReportsPage() {
       : 0,
   }
 
+  const stockByType = Array.isArray(stockData?.godown?.byType) ? stockData.godown.byType : []
+  const selectedStockType = chickenTypeFilter === 'all'
+    ? null
+    : stockByType.find((row: any) => normalizeBirdTypeUi(row.birdType) === chickenTypeFilter)
+  const stockView = selectedStockType
+    ? {
+        currentStock: n(selectedStockType.birds),
+        currentWeight: n(selectedStockType.weight),
+        currentValue: n(selectedStockType.value),
+      }
+    : {
+        currentStock: n(stockData?.godown?.currentStock),
+        currentWeight: n(stockData?.godown?.currentWeight),
+        currentValue: n(stockData?.godown?.currentValue),
+      }
   const godownInwardValue = n(stockData?.godown?.totalInwardValue)
   const godownInwardWeight = n(stockData?.godown?.totalInwardWeight)
-  const godownCurrentWeight = n(stockData?.godown?.currentWeight)
-  const godownStockFromQty = godownInwardWeight > 0
-    ? (godownCurrentWeight * godownInwardValue) / godownInwardWeight
-    : 0
-  const godownLiveValue = n(stockData?.godown?.currentValue) || godownStockFromQty
+  const godownCurrentWeight = n(stockView.currentWeight)
+  const godownStockFromQty = selectedStockType
+    ? n(selectedStockType.value)
+    : (godownInwardWeight > 0 ? (godownCurrentWeight * godownInwardValue) / godownInwardWeight : 0)
+  const godownLiveValue = n(stockView.currentValue) || godownStockFromQty
   const vehicleStock = n(profitLossData?.summary?.vehicleStock)
   const availableStock = godownLiveValue > 0
     ? godownLiveValue + vehicleStock
@@ -605,15 +771,21 @@ export default function ReportsPage() {
 
   const plSummary = (() => {
     if (!profitLossData && !salesData && !godownSalesData && !purchaseData && !stockData && !mortalityData && !expenseData) return null
-    const poultryRev = Math.max(n(profitLossData?.summary?.poultryRevenue), vehicleRevenue)
-    const godownRev = Math.max(n(profitLossData?.summary?.godownRevenue), godownRevenue)
+    const typeFiltered = chickenTypeFilter !== 'all'
+    const poultryRev = typeFiltered ? vehicleRevenue : Math.max(n(profitLossData?.summary?.poultryRevenue), vehicleRevenue)
+    const godownRev = typeFiltered ? godownRevenue : Math.max(n(profitLossData?.summary?.godownRevenue), godownRevenue)
     const totalRevenue = poultryRev + godownRev
-    const totalPurchase = n(profitLossData?.summary?.totalPurchase) > 0 ? n(profitLossData.summary.totalPurchase) : purchaseSummary.totalAmount
-    const totalMortality = n(profitLossData?.summary?.totalMortality) > 0 ? n(profitLossData.summary.totalMortality) : mortalitySummary.totalMortalityDeduction
+    const totalPurchase = typeFiltered
+      ? purchaseSummary.totalAmount
+      : (n(profitLossData?.summary?.totalPurchase) > 0 ? n(profitLossData.summary.totalPurchase) : purchaseSummary.totalAmount)
+    const totalMortality = typeFiltered
+      ? mortalitySummary.totalMortalityDeduction
+      : (n(profitLossData?.summary?.totalMortality) > 0 ? n(profitLossData.summary.totalMortality) : mortalitySummary.totalMortalityDeduction)
     const totalExpenses = n(profitLossData?.summary?.totalExpenses) > 0
       ? n(profitLossData?.summary?.totalExpenses)
       : n(expenseData?.summary?.totalExpenses)
-    const netProfit = totalRevenue - cogs - totalExpenses
+    const filteredCogs = typeFiltered ? totalPurchase : cogs
+    const netProfit = totalRevenue - filteredCogs - totalExpenses
     return {
       ...(profitLossData?.summary || {}),
       totalRevenue,
@@ -623,13 +795,13 @@ export default function ReportsPage() {
       availableStock,
       godownStock: n(profitLossData?.summary?.godownStock),
       vehicleStock: n(profitLossData?.summary?.vehicleStock),
-      godownBirds: n(profitLossData?.summary?.godownBirds) || n(stockData?.godown?.currentStock),
-      godownWeightKg: n(profitLossData?.summary?.godownWeightKg) || n(stockData?.godown?.currentWeight),
+      godownBirds: typeFiltered ? n(stockView.currentStock) : (n(profitLossData?.summary?.godownBirds) || n(stockData?.godown?.currentStock)),
+      godownWeightKg: typeFiltered ? n(stockView.currentWeight) : (n(profitLossData?.summary?.godownWeightKg) || n(stockData?.godown?.currentWeight)),
       vehicleBirds: n(profitLossData?.summary?.vehicleBirds),
       vehicleWeightKg: n(profitLossData?.summary?.vehicleWeightKg),
       vehicleCogs,
       godownCogs,
-      cogs,
+      cogs: filteredCogs,
       totalCost: totalPurchase,
       totalPurchase,
       totalMortality,
@@ -697,10 +869,34 @@ export default function ReportsPage() {
   ].filter(d => d.value > 0)
 
   // Farm-wise: pie (cost by farm, top 6)
-  const farmPieData = (farmWiseData?.farms || []).slice(0, 6).map((farm: any) => ({
+  const farmPieData = (farmReport?.farms || []).slice(0, 6).map((farm: any) => ({
     name: (farm.farmerName || 'Unknown').slice(0, 12),
     value: farm.totalCost || 0,
   }))
+  const purchaseTypeTotals = typeBreakdown(
+    purchaseRows,
+    (p) => n(p.totalBirds || p.numberOfBirds),
+    (p) => n(p.totalWeight || p.quantity),
+    (p) => n(p.netAmount || p.totalAmount),
+  )
+  const salesTypeTotals = typeBreakdown(
+    salesRows,
+    (s) => n(s.totalBirds || s.numberOfBirds),
+    (s) => n(s.totalWeight || s.quantity),
+    (s) => n(s.netAmount || s.totalAmount),
+  )
+  const inwardTypeTotals = typeBreakdown(
+    godownInwardRows,
+    (e) => n(e.birds || e.numberOfBirds),
+    (e) => n(e.weight || e.actualWeight || e.totalWeight),
+    (e) => n(e.amount || e.totalAmount),
+  )
+  const godownSalesTypeTotals = typeBreakdown(
+    godownSalesRows,
+    (s) => n(s.numberOfBirds || s.totalBirds),
+    (s) => n(s.totalWeight),
+    (s) => n(s.totalAmount),
+  )
 
   return (
     <DashboardLayout>
@@ -721,6 +917,22 @@ export default function ReportsPage() {
               <div className="flex-1">
                 <label className="text-sm font-medium mb-2 block">End Date</label>
                 <DatePicker value={endDate} onChange={setEndDate} placeholder="End" />
+              </div>
+              <div className="flex-1">
+                <label className="text-sm font-medium mb-2 block">Chicken Type</label>
+                <Select value={chickenTypeFilter} onValueChange={setChickenTypeFilter}>
+                  <SelectTrigger className={`w-full ${chickenTypeFilter === 'all' ? '' : birdTypeTone(chickenTypeFilter).trigger}`}>
+                    <SelectValue placeholder="All types" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All chicken types</SelectItem>
+                    {BIRD_TYPES.map((type) => (
+                      <SelectItem key={type.value} value={type.value}>
+                        <BirdTypeOption value={type.value} />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="flex gap-2 sm:mt-7">
                 <Button onClick={generateAllReports} className="flex-1 sm:flex-none">Generate</Button>
@@ -778,6 +990,7 @@ export default function ReportsPage() {
                   <div className="space-y-6">
                     <p className="text-xs sm:text-sm text-muted-foreground">
                       Net Profit = Total Revenue − COGS − Expenses. Available Stock is remaining inventory at cost and is not deducted from profit. Godown weight-loss cost is shown separately and is not added to COGS again.
+                      {chickenTypeFilter !== 'all' ? ` Showing ${birdTypeLabel(chickenTypeFilter)} sales and purchases. Expenses stay shop-wide.` : ''}
                     </p>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
                       <div className="p-3 sm:p-4 border rounded min-w-0">
@@ -925,7 +1138,7 @@ export default function ReportsPage() {
               <CardHeader className="px-3 sm:px-6">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                   <CardTitle className="text-base sm:text-lg">Purchase Report</CardTitle>
-                  <Button variant="outline" size="sm" onClick={() => purchaseData && downloadCSV(purchaseData.purchases, 'purchases')}>
+                  <Button variant="outline" size="sm" onClick={() => purchaseRows.length && downloadCSV(purchaseRows.map((p: any) => ({ ...p, chickenType: birdTypeLabel(rowBirdType(p)) })), 'purchases')}>
                     <Download className="mr-2" size={16} />CSV
                   </Button>
                 </div>
@@ -970,14 +1183,16 @@ export default function ReportsPage() {
                         <p className="text-lg sm:text-2xl font-bold text-green-600 whitespace-nowrap">{purchaseSummary.totalPaid}</p>
                       </div>
                     </div>
+                    {chickenTypeFilter === 'all' && <ChickenTypeBreakdown rows={purchaseTypeTotals} />}
                     {viewMode === 'table' && (
                       <div className="overflow-x-auto">
-                        <Table className="min-w-[980px]">
+                        <Table className="min-w-[1100px]">
                           <TableHeader>
                             <TableRow>
                               <TableHead>Order #</TableHead>
                               <TableHead>Date</TableHead>
                               <TableHead>Supplier</TableHead>
+                              <TableHead>Type</TableHead>
                               <TableHead className="text-right">Birds</TableHead>
                               <TableHead className="text-right">Weight</TableHead>
                               <TableHead className="text-right">Rate/KG</TableHead>
@@ -988,7 +1203,7 @@ export default function ReportsPage() {
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {purchaseData.purchases.map((purchase: any) => {
+                            {purchaseRows.map((purchase: any) => {
                               const amount = parseFloat(purchase.netAmount || purchase.totalAmount || 0)
                               const paid = parseFloat(purchase.totalPaymentMade || 0)
                               const balance = purchase.balanceAmount != null && purchase.balanceAmount !== ''
@@ -999,6 +1214,7 @@ export default function ReportsPage() {
                                 <TableCell>{purchase.orderNumber}</TableCell>
                                 <TableCell>{new Date(purchase.orderDate).toLocaleDateString()}</TableCell>
                                 <TableCell>{purchase.supplierName}</TableCell>
+                                <TableCell><BirdTypeBadge value={rowBirdType(purchase)} /></TableCell>
                                 <TableCell className="text-right">{purchase.numberOfBirds || purchase.totalBirds || 0}</TableCell>
                                 <TableCell className="text-right">{((parseFloat(purchase.totalWeight) || parseFloat(purchase.quantity) || 0)).toFixed(2)} kg</TableCell>
                                 <TableCell className="text-right">₹{parseFloat(purchase.ratePerKg || 0).toFixed(2)}</TableCell>
@@ -1024,9 +1240,9 @@ export default function ReportsPage() {
                       <div className="w-full min-w-0 overflow-hidden">
                       <ResponsiveContainer width="100%" height={300}>
                         <BarChart data={[
-                          { name: 'Paid', value: purchaseData.summary.totalPaid },
-                          { name: 'Partial', value: purchaseData.summary.totalPartial },
-                          { name: 'Pending', value: purchaseData.summary.totalPending },
+                          { name: 'Paid', value: purchaseSummary.totalPaid },
+                          { name: 'Partial', value: purchaseSummary.totalPartial },
+                          { name: 'Pending', value: purchaseSummary.totalPending },
                         ]}>
                           <CartesianGrid strokeDasharray="3 3" />
                           <XAxis dataKey="name" />
@@ -1042,9 +1258,9 @@ export default function ReportsPage() {
                       <ResponsiveContainer width="100%" height={300}>
                         <PieChart>
                           <Pie data={[
-                            { name: 'Paid', value: purchaseData.summary.totalPaid },
-                            { name: 'Partial', value: purchaseData.summary.totalPartial },
-                            { name: 'Pending', value: purchaseData.summary.totalPending },
+                            { name: 'Paid', value: purchaseSummary.totalPaid },
+                            { name: 'Partial', value: purchaseSummary.totalPartial },
+                            { name: 'Pending', value: purchaseSummary.totalPending },
                           ]} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={100} label>
                             {[0, 1, 2].map((_, index) => <Cell key={index} fill={COLORS[index]} />)}
                           </Pie>
@@ -1066,7 +1282,7 @@ export default function ReportsPage() {
               <CardHeader className="px-3 sm:px-6">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                   <CardTitle className="text-base sm:text-lg">Sales Report</CardTitle>
-                  <Button variant="outline" size="sm" onClick={() => salesRows.length && downloadCSV(salesRows, 'sales')}>
+                  <Button variant="outline" size="sm" onClick={() => salesRows.length && downloadCSV(salesRows.map((s: any) => ({ ...s, chickenType: birdTypeLabel(rowBirdType(s)) })), 'sales')}>
                     <Download className="mr-2" size={16} />CSV
                   </Button>
                 </div>
@@ -1132,14 +1348,16 @@ export default function ReportsPage() {
                         <p className="text-lg sm:text-2xl font-bold text-red-600 whitespace-nowrap">{salesSummary.totalPending}</p>
                       </div>
                     </div>
+                    {chickenTypeFilter === 'all' && <ChickenTypeBreakdown rows={salesTypeTotals} />}
                     {viewMode === 'table' && (
                       <div className="overflow-x-auto">
-                        <Table className="min-w-[1100px]">
+                        <Table className="min-w-[1220px]">
                           <TableHeader>
                             <TableRow>
                               <TableHead>Bill No</TableHead>
                               <TableHead>Date</TableHead>
                               <TableHead>Customer</TableHead>
+                              <TableHead>Type</TableHead>
                               <TableHead className="text-right">Birds</TableHead>
                               <TableHead className="text-right">Weight</TableHead>
                               <TableHead className="text-right">Rate/KG</TableHead>
@@ -1160,6 +1378,7 @@ export default function ReportsPage() {
                                 <TableCell>{sale.invoiceNumber}</TableCell>
                                 <TableCell>{new Date(sale.saleDate).toLocaleDateString()}</TableCell>
                                 <TableCell>{sale.customerName}</TableCell>
+                                <TableCell><BirdTypeBadge value={rowBirdType(sale)} /></TableCell>
                                 <TableCell className="text-right">{sale.totalBirds || sale.numberOfBirds || 0}</TableCell>
                                 <TableCell className="text-right">{((parseFloat(sale.totalWeight) || parseFloat(sale.quantity) || 0)).toFixed(2)} kg</TableCell>
                                 <TableCell className="text-right">₹{parseFloat(sale.unitPrice || 0).toFixed(2)}</TableCell>
@@ -1228,7 +1447,7 @@ export default function ReportsPage() {
               <CardHeader className="px-3 sm:px-6">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                   <CardTitle className="text-base sm:text-lg">Godown Inward Report</CardTitle>
-                  <Button variant="outline" size="sm" onClick={() => godownInwardData && downloadCSV(godownInwardData.entries, 'godown-inward')}>
+                  <Button variant="outline" size="sm" onClick={() => godownInwardRows.length && downloadCSV(godownInwardRows.map((e: any) => ({ ...e, chickenType: birdTypeLabel(rowBirdType(e)) })), 'godown-inward')}>
                     <Download className="mr-2" size={16} />CSV
                   </Button>
                 </div>
@@ -1273,14 +1492,16 @@ export default function ReportsPage() {
                         <p className="text-lg sm:text-2xl font-bold text-red-600 whitespace-nowrap">{godownInwardSummary.totalWeightLoss.toFixed(2)} kg</p>
                       </div>
                     </div>
+                    {chickenTypeFilter === 'all' && <ChickenTypeBreakdown rows={inwardTypeTotals} />}
                     {viewMode === 'table' && (
                       <div className="overflow-x-auto">
-                        <Table className="min-w-[980px]">
+                        <Table className="min-w-[1100px]">
                           <TableHeader>
                             <TableRow>
                               <TableHead>Inward No</TableHead>
                               <TableHead>Date</TableHead>
                               <TableHead>Supplier</TableHead>
+                              <TableHead>Type</TableHead>
                               <TableHead className="text-right">Birds</TableHead>
                               <TableHead className="text-right">Weight</TableHead>
                               <TableHead className="text-right">Rate/KG</TableHead>
@@ -1295,6 +1516,7 @@ export default function ReportsPage() {
                                 <TableCell className="font-mono">{entry.inwardNo || '-'}</TableCell>
                                 <TableCell>{entry.entryDate ? new Date(entry.entryDate).toLocaleDateString() : '-'}</TableCell>
                                 <TableCell>{entry.supplierName || '-'}</TableCell>
+                                <TableCell><BirdTypeBadge value={rowBirdType(entry)} /></TableCell>
                                 <TableCell className="text-right">{entry.birds || entry.numberOfBirds || 0}</TableCell>
                                 <TableCell className="text-right">{n(entry.weight || entry.actualWeight || entry.totalWeight).toFixed(2)} kg</TableCell>
                                 <TableCell className="text-right">₹{n(entry.ratePerKg).toFixed(2)}</TableCell>
@@ -1350,7 +1572,7 @@ export default function ReportsPage() {
               <CardHeader className="px-3 sm:px-6">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                   <CardTitle className="text-base sm:text-lg">Weight Loss Report — Total & Part-wise</CardTitle>
-                  <Button variant="outline" size="sm" onClick={() => weightLossDetails.length && downloadCSV(weightLossDetails, 'weight-loss')}>
+                  <Button variant="outline" size="sm" onClick={() => weightLossDetails.length && downloadCSV(weightLossDetails.map((r: any) => ({ ...r, chickenType: birdTypeLabel(rowBirdType(r)) })), 'weight-loss')}>
                     <Download className="mr-2" size={16} />CSV
                   </Button>
                 </div>
@@ -1443,6 +1665,7 @@ export default function ReportsPage() {
                                 <TableHead>Date</TableHead>
                                 <TableHead>Party</TableHead>
                                 <TableHead>Purchase Bill</TableHead>
+                                <TableHead>Type</TableHead>
                                 <TableHead className="text-right">Birds</TableHead>
                                 <TableHead className="text-right">From Weight</TableHead>
                                 <TableHead className="text-right">Recorded Weight</TableHead>
@@ -1453,7 +1676,7 @@ export default function ReportsPage() {
                             <TableBody>
                               {weightLossDetails.length === 0 ? (
                                 <TableRow>
-                                  <TableCell colSpan={10} className="text-center text-muted-foreground">No documents in this date range</TableCell>
+                                  <TableCell colSpan={11} className="text-center text-muted-foreground">No documents in this date range</TableCell>
                                 </TableRow>
                               ) : weightLossDetails.filter((row: any) => !isWeightLossFormulaRow(row)).map((row: any, idx: number) => (
                                 <TableRow key={`${row.channel}-${row.documentNo}-${idx}`}>
@@ -1462,6 +1685,7 @@ export default function ReportsPage() {
                                   <TableCell>{row.date ? new Date(row.date).toLocaleDateString() : '-'}</TableCell>
                                   <TableCell>{row.party || '-'}</TableCell>
                                   <TableCell>{row.purchaseBillNo || '-'}</TableCell>
+                                  <TableCell><BirdTypeBadge value={rowBirdType(row)} /></TableCell>
                                   <TableCell className="text-right">{row.birds || 0}</TableCell>
                                   <TableCell className="text-right">{n(row.purchaseWeight).toFixed(2)} kg</TableCell>
                                   <TableCell className="text-right">{row.recordedWeight == null ? "—" : `${n(row.recordedWeight).toFixed(2)} kg`}</TableCell>
@@ -1514,7 +1738,7 @@ export default function ReportsPage() {
               <CardHeader className="px-3 sm:px-6">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                   <CardTitle className="text-base sm:text-lg">Godown Sales Report</CardTitle>
-                  <Button variant="outline" size="sm" onClick={() => godownSalesData && downloadCSV(godownSalesData.sales, 'godown-sales')}>
+                  <Button variant="outline" size="sm" onClick={() => godownSalesRows.length && downloadCSV(godownSalesRows.map((s: any) => ({ ...s, chickenType: birdTypeLabel(rowBirdType(s)) })), 'godown-sales')}>
                     <Download className="mr-2" size={16} />CSV
                   </Button>
                 </div>
@@ -1545,14 +1769,16 @@ export default function ReportsPage() {
                         <p className="text-lg sm:text-2xl font-bold whitespace-nowrap">{godownSalesSummary.totalBirds}</p>
                       </div>
                     </div>
+                    {chickenTypeFilter === 'all' && <ChickenTypeBreakdown rows={godownSalesTypeTotals} />}
                     {viewMode === 'table' && (
                       <div className="overflow-x-auto">
-                        <Table className="min-w-[1100px]">
+                        <Table className="min-w-[1220px]">
                           <TableHeader>
                             <TableRow>
                               <TableHead>Bill No</TableHead>
                               <TableHead>Date</TableHead>
                               <TableHead>Customer</TableHead>
+                              <TableHead>Type</TableHead>
                               <TableHead className="text-right">Birds</TableHead>
                               <TableHead className="text-right">Weight</TableHead>
                               <TableHead className="text-right">Rate/KG</TableHead>
@@ -1564,7 +1790,7 @@ export default function ReportsPage() {
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {godownSalesData.sales.map((sale: any) => {
+                            {godownSalesRows.map((sale: any) => {
                               const totalAmount = parseFloat(sale.totalAmount || 0)
                               const paid = parseFloat(sale.amountReceived || 0)
                               return (
@@ -1572,6 +1798,7 @@ export default function ReportsPage() {
                                 <TableCell className="font-mono">{sale.invoiceNumber || sale.saleNo || '-'}</TableCell>
                                 <TableCell>{new Date(sale.saleDate).toLocaleDateString()}</TableCell>
                                 <TableCell>{sale.customerName || '-'}</TableCell>
+                                <TableCell><BirdTypeBadge value={rowBirdType(sale)} /></TableCell>
                                 <TableCell className="text-right">{sale.numberOfBirds || 0}</TableCell>
                                 <TableCell className="text-right">{parseFloat(sale.totalWeight || 0).toFixed(2)} kg</TableCell>
                                 <TableCell className="text-right">₹{parseFloat(sale.ratePerKg || 0).toFixed(2)}</TableCell>
@@ -1590,7 +1817,7 @@ export default function ReportsPage() {
                     {viewMode === 'chart' && (
                       <div className="w-full min-w-0 overflow-hidden">
                       <ResponsiveContainer width="100%" height={300}>
-                        <BarChart data={godownSalesData.sales.slice(0, 10)}>
+                        <BarChart data={godownSalesRows.slice(0, 10)}>
                           <CartesianGrid strokeDasharray="3 3" />
                           <XAxis dataKey="saleNo" />
                           <YAxis />
@@ -1625,7 +1852,7 @@ export default function ReportsPage() {
               <CardHeader className="px-3 sm:px-6">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                   <CardTitle className="text-base sm:text-lg">Mortality Report</CardTitle>
-                  <Button variant="outline" size="sm" onClick={() => mortalityRows.length && downloadCSV(mortalityRows, 'mortality')}>
+                  <Button variant="outline" size="sm" onClick={() => mortalityRows.length && downloadCSV(mortalityRows.map((r: any) => ({ ...r, chickenType: birdTypeLabel(rowBirdType(r)) })), 'mortality')}>
                     <Download className="mr-2" size={16} />CSV
                   </Button>
                 </div>
@@ -1669,6 +1896,7 @@ export default function ReportsPage() {
                           <TableHeader>
                             <TableRow>
                               <TableHead>Date</TableHead>
+                              <TableHead>Type</TableHead>
                               <TableHead className="text-right">Birds Died</TableHead>
                               <TableHead className="text-right">Weight (kg)</TableHead>
                               <TableHead>Amount</TableHead>
@@ -1678,6 +1906,7 @@ export default function ReportsPage() {
                             {mortalityRows.map((record: any, i: number) => (
                               <TableRow key={i}>
                                 <TableCell>{formatDate(record.purchaseDate || record.mortalityDate || record.createdAt || '')}</TableCell>
+                                <TableCell><BirdTypeBadge value={rowBirdType(record)} /></TableCell>
                                 <TableCell className="text-right">{getMortalityFieldValue(record, ['numberOfBirdsDied', 'mortalityBirds', 'birdsDied', 'deadBirds', 'totalBirdsDied'])}</TableCell>
                                 <TableCell className="text-right">{getMortalityFieldValue(record, ['weightOfDeadBirds', 'mortalityWeight', 'deadWeight', 'totalMortalityWeight']).toFixed(2)} kg</TableCell>
                                 <TableCell className="text-red-600">₹{mortalityAmountOf(record).toFixed(2)}</TableCell>
@@ -1731,9 +1960,13 @@ export default function ReportsPage() {
                   <Button variant="outline" size="sm" onClick={() => {
                     if (!stockData) return
                     const summary = [
-                      { Metric: 'Birds in Godown', Value: stockData.godown?.currentStock ?? 0 },
-                      { Metric: 'Bird Weight (kg)', Value: (stockData.godown?.currentWeight ?? 0).toFixed(2) },
+                      { Metric: 'Birds in Godown', Value: stockView.currentStock ?? 0 },
+                      { Metric: 'Bird Weight (kg)', Value: (stockView.currentWeight ?? 0).toFixed(2) },
                       { Metric: 'Bird Value (Rs)', Value: godownStockFromQty.toFixed(2) },
+                      ...stockByType.map((row: any) => ({
+                        Metric: birdTypeLabel(row.birdType),
+                        Value: `${row.birds || 0} birds / ${(n(row.weight)).toFixed(2)} kg`,
+                      })),
                     ]
                     downloadCSV([...summary, ...(stockData.inventory || []).map((i: any) => ({ Metric: i.name || i.itemName, Value: `${i.currentStockLevel ?? 0} ${i.unit || 'pcs'}` }))], 'stock')
                   }}>
@@ -1750,23 +1983,49 @@ export default function ReportsPage() {
                           <div className="p-1.5 rounded-md bg-blue-100 dark:bg-blue-800/40"><Package size={16} className="text-blue-600 dark:text-blue-300" /></div>
                           <p className="text-xs sm:text-sm text-muted-foreground">Birds in Godown</p>
                         </div>
-                        <p className="text-lg sm:text-2xl font-bold text-blue-600 dark:text-blue-300 whitespace-nowrap">{stockData.godown?.currentStock ?? 0}</p>
+                        <p className="text-lg sm:text-2xl font-bold text-blue-600 dark:text-blue-300 whitespace-nowrap">{stockView.currentStock ?? 0}</p>
                       </div>
                       <div className="p-3 sm:p-4 border rounded bg-indigo-50 dark:bg-indigo-900/20 dark:border-indigo-800/50 min-w-0">
                         <div className="flex items-center gap-2 mb-1">
                           <div className="p-1.5 rounded-md bg-indigo-100 dark:bg-indigo-800/40"><Weight size={16} className="text-indigo-600 dark:text-indigo-300" /></div>
                           <p className="text-xs sm:text-sm text-muted-foreground">Bird Weight</p>
                         </div>
-                        <p className="text-lg sm:text-2xl font-bold text-indigo-600 dark:text-indigo-300 whitespace-nowrap">{(stockData.godown?.currentWeight ?? 0).toFixed(2)} kg</p>
+                        <p className="text-lg sm:text-2xl font-bold text-indigo-600 dark:text-indigo-300 whitespace-nowrap">{(stockView.currentWeight ?? 0).toFixed(2)} kg</p>
                       </div>
                       <div className="p-3 sm:p-4 border rounded bg-teal-50 dark:bg-teal-900/20 dark:border-teal-800/50 min-w-0">
                         <div className="flex items-center gap-2 mb-1">
                           <div className="p-1.5 rounded-md bg-teal-100 dark:bg-teal-800/40"><IndianRupee size={16} className="text-teal-600 dark:text-teal-300" /></div>
                           <p className="text-xs sm:text-sm text-muted-foreground">Bird Value</p>
                         </div>
-                        <p className="text-lg sm:text-2xl font-bold text-teal-600 dark:text-teal-300 whitespace-nowrap">₹{(n(stockData.godown?.currentValue) || godownStockFromQty).toFixed(2)}</p>
+                        <p className="text-lg sm:text-2xl font-bold text-teal-600 dark:text-teal-300 whitespace-nowrap">₹{(n(stockView.currentValue) || godownStockFromQty).toFixed(2)}</p>
                       </div>
                     </div>
+
+                    {chickenTypeFilter === 'all' && stockByType.some((row: any) => n(row.birds) > 0 || n(row.weight) > 0) && (
+                      <div className="overflow-x-auto">
+                        <p className="text-sm font-medium mb-2">Stock by chicken type</p>
+                        <Table className="min-w-[420px]">
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Chicken Type</TableHead>
+                              <TableHead className="text-right">Birds</TableHead>
+                              <TableHead className="text-right">Weight</TableHead>
+                              <TableHead className="text-right">Value</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {stockByType.filter((row: any) => n(row.birds) > 0 || n(row.weight) > 0).map((row: any) => (
+                              <TableRow key={row.birdType}>
+                                <TableCell><BirdTypeBadge value={row.birdType} /></TableCell>
+                                <TableCell className="text-right">{row.birds || 0}</TableCell>
+                                <TableCell className="text-right">{n(row.weight).toFixed(2)} kg</TableCell>
+                                <TableCell className="text-right">₹{n(row.value).toFixed(2)}</TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    )}
 
                     {(() => {
                       const filtered = stockData.inventory || []
@@ -1964,13 +2223,13 @@ export default function ReportsPage() {
               <CardHeader className="px-3 sm:px-6">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                   <CardTitle className="text-base sm:text-lg">Farm-wise Profit</CardTitle>
-                  <Button variant="outline" size="sm" onClick={() => farmWiseData && downloadCSV(farmWiseData.farms, 'farms')}>
+                  <Button variant="outline" size="sm" onClick={() => farmReport && downloadCSV(farmReport.farms, 'farms')}>
                     <Download className="mr-2" size={16} />CSV
                   </Button>
                 </div>
               </CardHeader>
               <CardContent className="px-3 sm:px-6">
-                {!farmWiseData ? <p className="text-center py-8 text-muted-foreground">Generate report</p> : (
+                {!farmReport ? <p className="text-center py-8 text-muted-foreground">Generate report</p> : (
                   <div className="space-y-6">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                       <div className="p-3 sm:p-4 border rounded min-w-0">
@@ -1978,21 +2237,21 @@ export default function ReportsPage() {
                           <div className="p-1.5 rounded-md bg-green-50"><Home size={16} className="text-green-600" /></div>
                           <p className="text-xs sm:text-sm text-muted-foreground">Total Farms</p>
                         </div>
-                        <p className="text-lg sm:text-2xl font-bold whitespace-nowrap">{farmWiseData.summary.totalFarms}</p>
+                        <p className="text-lg sm:text-2xl font-bold whitespace-nowrap">{farmReport.summary.totalFarms}</p>
                       </div>
                       <div className="p-3 sm:p-4 border rounded min-w-0">
                         <div className="flex items-center gap-2 mb-1">
                           <div className="p-1.5 rounded-md bg-orange-50"><IndianRupee size={16} className="text-orange-600" /></div>
                           <p className="text-xs sm:text-sm text-muted-foreground">Total Cost</p>
                         </div>
-                        <p className="text-lg sm:text-2xl font-bold whitespace-nowrap">₹{farmWiseData.summary.totalCost.toFixed(2)}</p>
+                        <p className="text-lg sm:text-2xl font-bold whitespace-nowrap">₹{farmReport.summary.totalCost.toFixed(2)}</p>
                       </div>
                       <div className="p-3 sm:p-4 border rounded min-w-0">
                         <div className="flex items-center gap-2 mb-1">
                           <div className="p-1.5 rounded-md bg-blue-50"><ShoppingCart size={16} className="text-blue-600" /></div>
                           <p className="text-xs sm:text-sm text-muted-foreground">Total Orders</p>
                         </div>
-                        <p className="text-lg sm:text-2xl font-bold whitespace-nowrap">{farmWiseData.summary.totalOrders}</p>
+                        <p className="text-lg sm:text-2xl font-bold whitespace-nowrap">{farmReport.summary.totalOrders}</p>
                       </div>
                     </div>
                     {viewMode === 'table' && (
@@ -2007,7 +2266,7 @@ export default function ReportsPage() {
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {farmWiseData.farms.map((farm: any, i: number) => (
+                            {farmReport.farms.map((farm: any, i: number) => (
                               <TableRow key={i}>
                                 <TableCell>{farm.farmerName}</TableCell>
                                 <TableCell>{farm.totalOrders}</TableCell>
@@ -2022,7 +2281,7 @@ export default function ReportsPage() {
                     {viewMode === 'chart' && (
                       <div className="w-full min-w-0 overflow-hidden">
                       <ResponsiveContainer width="100%" height={300}>
-                        <BarChart data={farmWiseData.farms.slice(0, 10)}>
+                        <BarChart data={farmReport.farms.slice(0, 10)}>
                           <CartesianGrid strokeDasharray="3 3" />
                           <XAxis dataKey="farmerName" />
                           <YAxis />

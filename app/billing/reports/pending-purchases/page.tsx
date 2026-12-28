@@ -22,12 +22,15 @@ import {
 } from '@/components/ui/select'
 import { Download, Printer, Search, ChevronLeft, ChevronRight, AlertCircle, CircleDollarSign, CheckCircle, Scale, Package } from 'lucide-react'
 import { purchasesApi } from '@/lib/api'
+import { BIRD_TYPES } from '@/lib/bird-types'
+import { BirdTypeBadge } from '@/components/bird-type-badge'
 
 const PendingPurchasesPage = () => {
   const [purchases, setPurchases] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [chickenType, setChickenType] = useState('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [totalItems, setTotalItems] = useState(0)
   const [pageSize] = useState(20)
@@ -40,7 +43,8 @@ const PendingPurchasesPage = () => {
         supplier: searchQuery,
         status: statusFilter === 'all' ? 'pending_or_partial' : statusFilter,
         page: currentPage,
-        limit: pageSize
+        limit: pageSize,
+        birdType: chickenType,
       })
 
       if (res && res.data) {
@@ -61,7 +65,7 @@ const PendingPurchasesPage = () => {
 
   useEffect(() => {
     fetchData()
-  }, [searchQuery, statusFilter, currentPage])
+  }, [searchQuery, statusFilter, currentPage, chickenType])
 
   const filteredPurchases = purchases
 
@@ -104,6 +108,7 @@ const PendingPurchasesPage = () => {
     if (!filteredPurchases.length) { alert('No data to export.'); return }
     downloadCSV(filteredPurchases.map(p => ({
       Order_Number: p.orderNumber,
+      Chicken: p.birdType || 'broiler',
       Supplier: p.supplierName,
       Order_Date: p.orderDate,
       Total_Amount: p.totalAmount,
@@ -183,6 +188,18 @@ const PendingPurchasesPage = () => {
                 </SelectContent>
               </Select>
             </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={chickenType} onValueChange={(v) => { setChickenType(v); setCurrentPage(1) }}>
+                <SelectTrigger className="!h-10 rounded-full w-full sm:w-[200px]"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </Card>
 
@@ -250,6 +267,7 @@ const PendingPurchasesPage = () => {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Order #</TableHead>
+                    <TableHead>Chicken</TableHead>
                     <TableHead>Supplier</TableHead>
                     <TableHead>Order Date</TableHead>
                     <TableHead>Due Date</TableHead>
@@ -263,6 +281,7 @@ const PendingPurchasesPage = () => {
                   {filteredPurchases.map((purchase) => (
                     <TableRow key={purchase.id}>
                       <TableCell className="font-medium">{purchase.orderNumber}</TableCell>
+                      <TableCell><BirdTypeBadge value={purchase.birdType} /></TableCell>
                       <TableCell>{purchase.supplierName}</TableCell>
                       <TableCell>{new Date(purchase.orderDate).toLocaleDateString('en-GB')}</TableCell>
                       <TableCell>{purchase.dueDate ? new Date(purchase.dueDate).toLocaleDateString('en-GB') : '—'}</TableCell>

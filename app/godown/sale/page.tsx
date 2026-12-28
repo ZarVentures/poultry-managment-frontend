@@ -12,12 +12,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Plus, Edit2, Trash2, X, Printer, ShoppingCart, Bird, Scale, IndianRupee, BadgeCheck, Clock, Calendar, Search, Eye } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { godownApi, retailersApi, purchasesApi, type GodownSale, type Retailer } from "@/lib/api"
+import { godownApi, retailersApi, purchasesApi, type GodownSale, type PurchaseOrderCage, type Retailer } from "@/lib/api"
 import { escapeHtml, fetchOrgInfo, type OrgInfo } from "@/lib/org-info"
 import { toast } from "sonner"
 import { usePermissions } from "@/lib/permissions"
 import { toDateOnlyString, formatDate, getTodayIST } from "@/lib/date-utils"
 import { advanceFromOverpayment, derivePaymentStatus } from "@/lib/payment-status"
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypeLabel, birdTypePrintBadge, birdTypeTone, normalizeBirdTypeUi } from "@/lib/bird-types"
+import { BirdTypeBadge, BirdTypeOption } from "@/components/bird-type-badge"
 
 const PAYMENT_MODES = ["cash", "upi", "card", "cheque", "bank_transfer", "advance"] as const
 type PaymentMode = typeof PAYMENT_MODES[number]
@@ -39,6 +41,7 @@ export default function GodownSalePage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<"" | "paid" | "partial" | "pending">("")
+  const [listChickenType, setListChickenType] = useState("all")
   const [dateRangeStart, setDateRangeStart] = useState<Date | undefined>(undefined)
   const [dateRangeEnd, setDateRangeEnd] = useState<Date | undefined>(undefined)
   const [allowEditBillNo, setAllowEditBillNo] = useState(false)
@@ -55,8 +58,11 @@ export default function GodownSalePage() {
     totalAmount: "",
     paymentStatus: "pending" as "paid" | "pending" | "partial",
     notes: "",
+    birdType: "",
   })
   const [payments, setPayments] = useState<PaymentRow[]>([emptyPayment()])
+  const [godownCages, setGodownCages] = useState<PurchaseOrderCage[]>([])
+  const [invoiceList, setInvoiceList] = useState<Array<{ id: string; orderNumber: string; supplierName: string; birdType?: string }>>([])
   const [godownStock, setGodownStock] = useState<number | null>(null)
   const [orgInfo, setOrgInfo] = useState<OrgInfo>({ name: "", location: "", phone: "" })
 
@@ -65,6 +71,8 @@ export default function GodownSalePage() {
     fetchSales()
     fetchRetailers()
     fetchGodownStock()
+    fetchGodownCages()
+    fetchInvoiceList()
     fetchOrgInfo().then(setOrgInfo).catch(() => {})
   }, [])
   const fetchSales = async () => {
@@ -94,11 +102,60 @@ export default function GodownSalePage() {
     }
   }
 
+  const cageBirdType = (cage: PurchaseOrderCage) =>
+    cage.purchaseOrder?.birdType ||
+    invoiceList.find((b) => b.id === cage.purchaseOrderId)?.birdType ||
+    cage.birdType ||
+    DEFAULT_BIRD_TYPE
+
+  const cageBillNo = (cage: PurchaseOrderCage) =>
+    cage.purchaseOrder?.orderNumber ||
+    invoiceList.find((b) => b.id === cage.purchaseOrderId)?.orderNumber ||
+    ""
+
+  const cageSupplier = (cage: PurchaseOrderCage) =>
+    cage.purchaseOrder?.supplierName ||
+    invoiceList.find((b) => b.id === cage.purchaseOrderId)?.supplierName ||
+    ""
+
+  const fetchInvoiceList = async () => {
+    try {
+      const data = await purchasesApi.getInvoiceList()
+      setInvoiceList(Array.isArray(data) ? data : [])
+    } catch {
+      setInvoiceList([])
+    }
+  }
+
+  const fetchGodownCages = async () => {
+    try {
+      const data = await purchasesApi.getInGodownCages()
+      setGodownCages(Array.isArray(data) ? data : [])
+    } catch {
+      setGodownCages([])
+    }
+  }
+
+  const cagesForType = (birdType?: string, billNo?: string) => {
+    const type = birdType || formData.birdType
+    if (!type) return []
+    return godownCages.filter((c) => {
+      if (cageBirdType(c) !== type) return false
+      if (!billNo) return true
+      return cageBillNo(c) === billNo
+    })
+  }
+
   const availableBirdsForSale = (excludeSaleId?: string | null) => {
-    const stock = Number(godownStock) || 0
+    const typeStock = cagesForType(formData.birdType, formData.purchaseBillNo).reduce(
+      (sum, c) => sum + Number(c.numberOfBirds || 0),
+      0,
+    )
+    const stock = formData.birdType ? typeStock : Number(godownStock) || 0
     if (!excludeSaleId) return stock
     const existing = sales.find((s) => s.id === excludeSaleId)
-    return stock + (Number(existing?.numberOfBirds) || 0)
+    const sameType = !formData.birdType || (existing?.birdType || DEFAULT_BIRD_TYPE) === formData.birdType
+    return stock + (sameType ? Number(existing?.numberOfBirds) || 0 : 0)
   }
 
   const fetchRetailers = async () => {
@@ -148,6 +205,7 @@ export default function GodownSalePage() {
       totalAmount: "",
       paymentStatus: "pending",
       notes: "",
+      birdType: "",
     })
     setPayments([emptyPayment()])
     setEditingId(null)
@@ -168,6 +226,7 @@ export default function GodownSalePage() {
       totalAmount: String(sale.totalAmount || ""),
       paymentStatus: (sale as any).paymentStatus || "pending",
       notes: sale.notes || "",
+      birdType: normalizeBirdTypeUi(sale.birdType),
     })
     
     // Load payments from sale data
@@ -218,6 +277,7 @@ export default function GodownSalePage() {
       return
     }
     setIsViewMode(false)
+    await fetchGodownCages()
     await resetForm()
     setShowDialog(true)
   }
@@ -235,6 +295,7 @@ export default function GodownSalePage() {
     const computedAmount = (parseFloat(formData.totalWeight) || 0) * (parseFloat(formData.ratePerKg) || 0)
     if (!(enteredAmount > 0) && !(computedAmount > 0)) missing.push("Total Amount")
     if (!formData.paymentStatus) missing.push("Payment Status")
+    if (!formData.birdType) missing.push("Chicken type")
     if (missing.length > 0) {
       toast.error(`Please fill all required fields: ${missing.join(", ")}`)
       return
@@ -300,6 +361,8 @@ export default function GodownSalePage() {
         paymentStatus: autoPaymentStatus,
         amountReceived: totalPaymentMade,
         notes: formData.notes,
+        birdType: formData.birdType || DEFAULT_BIRD_TYPE,
+        purchaseBillNo: formData.purchaseBillNo || undefined,
         payments: validPayments,
         cages: cagePayload,
         cageIds: cagePayload.map((c) => c.cageId),
@@ -320,6 +383,7 @@ export default function GodownSalePage() {
 
       await fetchSales()
       await fetchGodownStock()
+      await fetchGodownCages()
       resetForm()
       setShowDialog(false)
     } catch (error: any) {
@@ -379,6 +443,10 @@ export default function GodownSalePage() {
       )
     }
 
+    if (listChickenType !== "all") {
+      filtered = filtered.filter((sale) => (sale.birdType || DEFAULT_BIRD_TYPE) === listChickenType)
+    }
+
     if (statusFilter) {
       filtered = filtered.filter(
         (sale) => ((sale as any).paymentStatus || "pending") === statusFilter,
@@ -400,7 +468,20 @@ export default function GodownSalePage() {
     }
 
     return filtered
-  }, [sales, searchQuery, statusFilter, dateRangeStart, dateRangeEnd])
+  }, [sales, searchQuery, listChickenType, statusFilter, dateRangeStart, dateRangeEnd])
+
+  const billsForType = useMemo(() => {
+    const map = new Map<string, { orderNumber: string; supplierName: string }>()
+    for (const cage of cagesForType(formData.birdType)) {
+      const orderNumber = cageBillNo(cage)
+      if (!orderNumber || map.has(orderNumber)) continue
+      map.set(orderNumber, {
+        orderNumber,
+        supplierName: cageSupplier(cage),
+      })
+    }
+    return Array.from(map.values())
+  }, [godownCages, invoiceList, formData.birdType])
 
   const salesStats = useMemo(() => {
     return filteredSales.reduce(
@@ -571,6 +652,7 @@ export default function GodownSalePage() {
           <div class="form-meta">
             <div class="meta-row"><span>Bill No.</span><strong>${invoiceNumber}</strong></div>
             <div class="meta-row"><span>Date</span><strong>${invoiceDate}</strong></div>
+            <div class="meta-row"><span>Chicken type</span><strong>${birdTypePrintBadge(sale.birdType)}</strong></div>
           </div>
         </div>
 
@@ -767,7 +849,57 @@ export default function GodownSalePage() {
                   </div>
                 </div>
 
+                <div className="space-y-2">
+                  <Label>Chicken type *</Label>
+                  <Select
+                    value={formData.birdType || "__none__"}
+                    onValueChange={(v) => {
+                      const next = v === "__none__" ? "" : v
+                      setFormData((f) => ({
+                        ...f,
+                        birdType: next,
+                        purchaseBillNo:
+                          next && f.purchaseBillNo && cagesForType(next, f.purchaseBillNo).length === 0
+                            ? ""
+                            : f.purchaseBillNo,
+                      }))
+                    }}
+                    disabled={fieldsLocked}
+                  >
+                    <SelectTrigger className={`w-full ${formData.birdType ? birdTypeTone(formData.birdType).trigger : ""}`}>
+                      <SelectValue placeholder="Select chicken type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">Select chicken type...</SelectItem>
+                      {BIRD_TYPES.map((t) => (
+                        <SelectItem key={t.value} value={t.value} className={birdTypeTone(t.value).text}>
+                          <BirdTypeOption value={t.value} />
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
+                <div className="space-y-2">
+                  <Label>Purchase Bill No</Label>
+                  <Select
+                    value={formData.purchaseBillNo || "__none__"}
+                    onValueChange={(v) => setFormData((f) => ({ ...f, purchaseBillNo: v === "__none__" ? "" : v }))}
+                    disabled={fieldsLocked || !formData.birdType}
+                  >
+                    <SelectTrigger className={`w-full ${formData.birdType ? birdTypeTone(formData.birdType).trigger : ""}`}>
+                      <SelectValue placeholder={formData.birdType ? "All godown stock of this type" : "Select chicken type first"} />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-60 overflow-y-auto">
+                      <SelectItem value="__none__">All godown stock of this type</SelectItem>
+                      {billsForType.map((b) => (
+                        <SelectItem key={b.orderNumber} value={b.orderNumber}>
+                          {b.orderNumber}{b.supplierName ? ` — ${b.supplierName}` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
                 <div className="space-y-2">
                   <Label>Retailer (Optional)</Label>
@@ -825,7 +957,7 @@ export default function GodownSalePage() {
                       onWheel={(e) => e.currentTarget.blur()}
                     />
                     <p className="text-xs text-muted-foreground">
-                      Available in godown: {availableBirdsForSale(editingId)} birds
+                      Available in godown{formData.birdType ? ` (${birdTypeLabel(formData.birdType)})` : ""}: {availableBirdsForSale(editingId)} birds
                     </p>
                   </div>
                   <div className="space-y-2">
@@ -1098,6 +1230,20 @@ export default function GodownSalePage() {
               <Input type="date" className="w-full sm:w-[160px] h-10 rounded-full" value={dateRangeEnd ? `${dateRangeEnd.getFullYear()}-${String(dateRangeEnd.getMonth() + 1).padStart(2, "0")}-${String(dateRangeEnd.getDate()).padStart(2, "0")}` : ""} onChange={(e) => { const v = e.target.value; if (v) { const [y, m, d] = v.split("-").map(Number); setDateRangeEnd(new Date(y, m - 1, d)) } else { setDateRangeEnd(undefined) } }} />
             </div>
             <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={listChickenType} onValueChange={setListChickenType}>
+                <SelectTrigger className="h-10 w-full sm:w-[200px] rounded-full">
+                  <SelectValue placeholder="All chicken types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
               <label className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
               <Select value={statusFilter || "__all__"} onValueChange={(v) => setStatusFilter(v === "__all__" ? "" : v as "paid" | "partial" | "pending")}>
                 <SelectTrigger className="h-10 w-full sm:w-[140px] rounded-full">
@@ -1140,6 +1286,7 @@ export default function GodownSalePage() {
                     <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">GDS No</TableHead>
                     <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Date</TableHead>
                     <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Customer</TableHead>
+                    <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Type</TableHead>
                     <TableHead className="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">Birds</TableHead>
                     <TableHead className="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">Weight</TableHead>
                     <TableHead className="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">Rate</TableHead>
@@ -1161,6 +1308,7 @@ export default function GodownSalePage() {
                         <TableCell>{saleNumber(sale) || "-"}</TableCell>
                         <TableCell>{formatDate(sale.saleDate)}</TableCell>
                         <TableCell>{sale.customerName}</TableCell>
+                        <TableCell><BirdTypeBadge value={sale.birdType} /></TableCell>
                         <TableCell className="text-right">{sale.numberOfBirds} birds</TableCell>
                         <TableCell className="text-right">{Number(sale.totalWeight || 0).toFixed(2)} kg</TableCell>
                         <TableCell className="text-right">₹{Number(sale.ratePerKg || 0).toFixed(2)}/kg</TableCell>

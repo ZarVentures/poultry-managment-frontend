@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Download, Printer, Calendar, Banknote, CreditCard, CheckCircle, ChevronLeft, ChevronRight, CircleDollarSign } from 'lucide-react'
 import { reportsApi } from '@/lib/api'
 import { escapeHtml, fetchOrgInfo, type OrgInfo } from '@/lib/org-info'
+import { BIRD_TYPES } from '@/lib/bird-types'
+import { BirdTypeBadge } from '@/components/bird-type-badge'
 
 const CollectionReportPage = () => {
   const [collections, setCollections] = useState<any[]>([])
@@ -18,6 +20,7 @@ const CollectionReportPage = () => {
   const [dateFrom, setDateFrom] = useState(() => { const d = new Date(); d.setDate(1); return d.toISOString().split('T')[0] })
   const [dateTo, setDateTo] = useState(() => new Date().toISOString().split('T')[0])
   const [modeFilter, setModeFilter] = useState('all')
+  const [chickenType, setChickenType] = useState('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [totalItems, setTotalItems] = useState(0)
   const [summary, setSummary] = useState<any>(null)
@@ -31,7 +34,8 @@ const CollectionReportPage = () => {
         endDate: dateTo,
         mode: modeFilter,
         page: currentPage,
-        limit: pageSize
+        limit: pageSize,
+        birdType: chickenType,
       })
       setCollections(res.data)
       setTotalItems(res.total)
@@ -49,7 +53,7 @@ const CollectionReportPage = () => {
 
   useEffect(() => {
     fetchData()
-  }, [dateFrom, dateTo, modeFilter, currentPage])
+  }, [dateFrom, dateTo, modeFilter, currentPage, chickenType])
 
   const filtered = collections
 
@@ -62,8 +66,8 @@ const CollectionReportPage = () => {
 
   const downloadCSV = () => {
     if (!filtered.length) { alert('No data to export.'); return }
-    const headers = 'Date,Type,Invoice,Customer,Mode,Amount,Status'
-    const rows = filtered.map(e => `${getRowDate(e)},${e.type || ''},${e.invoiceNumber || ''},${e.customerName || ''},${getRowMode(e)},${e.amount},${getRowStatus(e)}`).join('\n')
+    const headers = 'Date,Type,Chicken,Invoice,Customer,Mode,Amount,Status'
+    const rows = filtered.map(e => `${getRowDate(e)},${e.type || ''},${e.birdType || ''},${e.invoiceNumber || ''},${e.customerName || ''},${getRowMode(e)},${e.amount},${getRowStatus(e)}`).join('\n')
     const blob = new Blob([`${headers}\n${rows}`], { type: 'text/csv;charset=utf-8;' })
     const url = window.URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -189,6 +193,18 @@ const CollectionReportPage = () => {
                 </SelectContent>
               </Select>
             </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={chickenType} onValueChange={(v) => { setChickenType(v); setCurrentPage(1) }}>
+                <SelectTrigger className="!h-10 rounded-full w-full sm:w-[200px]"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </Card>
 
@@ -239,6 +255,7 @@ const CollectionReportPage = () => {
                 <TableRow className="bg-gray-50 dark:bg-slate-800">
                   <TableHead className="font-semibold">Date</TableHead>
                   <TableHead className="font-semibold">Type</TableHead>
+                  <TableHead className="font-semibold">Chicken</TableHead>
                   <TableHead className="font-semibold">Bill No</TableHead>
                   <TableHead className="font-semibold">Customer</TableHead>
                   <TableHead className="font-semibold">Mode</TableHead>
@@ -248,15 +265,16 @@ const CollectionReportPage = () => {
               </TableHeader>
               <TableBody>
                 {loading ? (
-                  <TableRow><TableCell colSpan={7} className="text-center py-8 text-gray-500 dark:text-slate-400">Loading...</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center py-8 text-gray-500 dark:text-slate-400">Loading...</TableCell></TableRow>
                 ) : filtered.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className="text-center py-8 text-gray-500 dark:text-slate-400">No collections found for the selected period</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center py-8 text-gray-500 dark:text-slate-400">No collections found for the selected period</TableCell></TableRow>
                 ) : filtered.map(e => (
                   <TableRow key={e.id} className="border-b border-gray-200 dark:border-slate-700">
                     <TableCell className="font-medium">{getRowDate(e)}</TableCell>
                     <TableCell>
                       <span className={`inline-block px-2 py-1 rounded text-xs font-semibold ${e.type === 'Voucher' ? 'bg-purple-100 text-purple-800 dark:bg-purple-500/15 dark:text-purple-300' : e.type === 'Godown' ? 'bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300' : 'bg-gray-100 text-gray-800 dark:bg-slate-500/15 dark:text-slate-300'}`}>{e.type || 'Sale'}</span>
                     </TableCell>
+                    <TableCell><BirdTypeBadge value={e.birdType} /></TableCell>
                     <TableCell className="font-mono text-sm">{e.invoiceNumber || '-'}</TableCell>
                     <TableCell className="font-semibold">{e.customerName || '-'}</TableCell>
                     <TableCell>

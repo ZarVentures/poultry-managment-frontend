@@ -17,6 +17,8 @@ import { godownApi, vehiclesApi, farmersApi, purchasesApi, type GodownInward, ty
 import { escapeHtml, fetchOrgInfo, orgInitials, type OrgInfo } from "@/lib/org-info"
 import { usePermissions } from "@/lib/permissions"
 import { toast } from "sonner"
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypePrintBadge, birdTypeTone, normalizeBirdTypeUi } from "@/lib/bird-types"
+import { BirdTypeBadge, BirdTypeOption } from "@/components/bird-type-badge"
 
 type ActiveFarmer = { id: string; name: string; phone: string; address?: string }
 
@@ -29,6 +31,7 @@ export default function GodownInwardPage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([])
   const [farmers, setFarmers] = useState<ActiveFarmer[]>([])
   const [searchQuery, setSearchQuery] = useState("")
+  const [listChickenType, setListChickenType] = useState("all")
   const [dateRangeStart, setDateRangeStart] = useState<Date | undefined>(undefined)
   const [dateRangeEnd, setDateRangeEnd] = useState<Date | undefined>(undefined)
   const [loading, setLoading] = useState(false)
@@ -54,9 +57,10 @@ export default function GodownInwardPage() {
     ratePerKg: "",
     totalAmount: "",
     notes: "",
+    birdType: "",
   })
   const [cages, setCages] = useState<GodownCage[]>([emptyCage()])
-  const [purchaseBills, setPurchaseBills] = useState<Array<{ id: string; orderNumber: string; supplierName: string; purchaseMode?: string }>>([])
+  const [purchaseBills, setPurchaseBills] = useState<Array<{ id: string; orderNumber: string; supplierName: string; purchaseMode?: string; birdType?: string }>>([])
   const [purchaseCages, setPurchaseCages] = useState<Array<{ id: string; cageId?: string; numberOfBirds: number; purchaseWeight: number; godownWeight: string }>>([])
   const [selectedCageIds, setSelectedCageIds] = useState<Set<string>>(new Set())
   const [loadingCages, setLoadingCages] = useState(false)
@@ -128,6 +132,7 @@ export default function GodownInwardPage() {
         purchaseBillNo: "",
         purchaseInvoiceNo: "",
         supplierName: "",
+        birdType: "",
       }))
       setPurchaseCages([])
       setSelectedCageIds(new Set())
@@ -137,19 +142,21 @@ export default function GodownInwardPage() {
     const bill = purchaseBills.find((b) => b.id === billId)
     if (bill) {
       const orderNumber = bill.orderNumber
+      const billType = normalizeBirdTypeUi(bill.birdType)
       setFormData((f) => ({
         ...f,
         purchaseBillId: billId,
         purchaseBillNo: orderNumber,
         purchaseInvoiceNo: orderNumber,
         supplierName: bill.supplierName,
+        birdType: billType,
       }))
       setPurchaseCages([])
       setSelectedCageIds(new Set())
 
       try {
         setLoadingCages(true)
-        // Fetch full purchase order to get farmer, vehicle, rate
+        // Fetch full purchase order to get farmer, vehicle, rate, chicken type
         const fullOrder = await purchasesApi.getOne(bill.id)
         setFormData((f) => ({
           ...f,
@@ -160,6 +167,7 @@ export default function GodownInwardPage() {
           selectedFarmerId: fullOrder.farmerId || f.selectedFarmerId,
           vehicleId: fullOrder.vehicleId || f.vehicleId,
           ratePerKg: fullOrder.ratePerKg ? String(fullOrder.ratePerKg) : f.ratePerKg,
+          birdType: normalizeBirdTypeUi(fullOrder.birdType || billType),
         }))
 
         // Load cages
@@ -235,6 +243,7 @@ export default function GodownInwardPage() {
       ratePerKg: "",
       totalAmount: "",
       notes: "",
+      birdType: "",
     })
     setCages([emptyCage()])
     setPurchaseCages([])
@@ -276,6 +285,11 @@ export default function GodownInwardPage() {
         ratePerKg: String(sourceEntry.ratePerKg || ""),
         totalAmount: String(sourceEntry.totalAmount || ""),
         notes: sourceEntry.notes || "",
+        birdType: normalizeBirdTypeUi(
+          purchaseBills.find((b) => b.orderNumber === sourceEntry.purchaseInvoiceNo)?.birdType
+          || sourceEntry.birdType
+          || DEFAULT_BIRD_TYPE,
+        ),
       })
 
       let linkedCages = sourceEntry.cages
@@ -331,6 +345,10 @@ export default function GodownInwardPage() {
       toast.error("Please fill all required fields")
       return
     }
+    if (!formData.birdType) {
+      toast.error("Chicken type is required")
+      return
+    }
 
     try {
       setLoading(true)
@@ -361,6 +379,7 @@ export default function GodownInwardPage() {
         entryDate: formData.entryDate,
         inwardNo: formData.inwardNo || undefined,
         purchaseInvoiceNo: formData.purchaseInvoiceNo || undefined,
+        birdType: formData.birdType || DEFAULT_BIRD_TYPE,
         supplierName: formData.supplierName,
         vehicleId: formData.vehicleId || undefined,
         numberOfBirds,
@@ -431,6 +450,7 @@ export default function GodownInwardPage() {
             <div class="meta-row"><span>Inward No</span><strong>${entry.inwardNo || "-"}</strong></div>
             <div class="meta-row"><span>Entry Date</span><strong>${entryDate}</strong></div>
             <div class="meta-row"><span>Reference</span><strong>${entry.purchaseInvoiceNo || "-"}</strong></div>
+            <div class="meta-row"><span>Chicken type</span><strong>${birdTypePrintBadge(entry.birdType)}</strong></div>
           </div>
         </div>
 
@@ -470,7 +490,7 @@ export default function GodownInwardPage() {
               ${(entry.cages && entry.cages.length > 0 ? entry.cages : []).map((cage: any) => `
                 <tr>
                   <td>${cage.cageId || "-"}</td>
-                  <td>${cage.birdType || "-"}</td>
+                  <td>${cage.birdType || birdTypePrintBadge(entry.birdType)}</td>
                   <td style="text-align:right">${cage.numberOfBirds || 0}</td>
                   <td style="text-align:right">${(cage.cageWeight || 0).toFixed(2)}</td>
                 </tr>
@@ -657,6 +677,9 @@ export default function GodownInwardPage() {
         (e.supplierName || '').toLowerCase().includes(q)
       )
     }
+    if (listChickenType !== "all") {
+      f = f.filter((e) => (e.birdType || DEFAULT_BIRD_TYPE) === listChickenType)
+    }
     if (dateRangeStart && dateRangeEnd) {
       const start = new Date(dateRangeStart); start.setHours(0,0,0,0)
       const end = new Date(dateRangeEnd); end.setHours(23,59,59,999)
@@ -667,7 +690,7 @@ export default function GodownInwardPage() {
       })
     }
     return f
-  }, [entries, searchQuery, dateRangeStart, dateRangeEnd])
+  }, [entries, searchQuery, listChickenType, dateRangeStart, dateRangeEnd])
 
   const inwardStats = useMemo(() => {
     return filteredEntries.reduce(
@@ -750,6 +773,26 @@ export default function GodownInwardPage() {
                 </div>
 
                 <div className="space-y-2">
+                  <Label>Link to Purchase Bill (loads remaining cages)</Label>
+                  <Select value={formData.purchaseBillId || "__none__"} onValueChange={handlePurchaseBillChange} disabled={loading}>
+                    <SelectTrigger className={`w-full ${formData.birdType ? birdTypeTone(formData.birdType).trigger : ""}`}>
+                      <SelectValue placeholder="Select purchase bill (optional)" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-60 overflow-y-auto">
+                      <SelectItem value="__none__">None</SelectItem>
+                      {purchaseBills.map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          <span className="inline-flex items-center gap-2">
+                            <span>{b.orderNumber} — {b.supplierName}</span>
+                            <BirdTypeBadge value={b.birdType || DEFAULT_BIRD_TYPE} />
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
                   <Label>Purchase Bill No (Auto-filled from Purchase Bill)</Label>
                   <Input
                     value={formData.purchaseInvoiceNo}
@@ -760,27 +803,38 @@ export default function GodownInwardPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Link to Purchase Bill (loads remaining cages)</Label>
-                  <Select value={formData.purchaseBillId || "__none__"} onValueChange={handlePurchaseBillChange} disabled={loading}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select purchase bill (optional)" />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-60 overflow-y-auto">
-                      <SelectItem value="__none__">None</SelectItem>
-                      {purchaseBills.map((b) => (
-                        <SelectItem key={b.id} value={b.id}>
-                          {b.orderNumber} — {b.supplierName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Label>Chicken type *</Label>
+                  {formData.purchaseBillId || formData.purchaseInvoiceNo ? (
+                    <div className={`flex h-9 w-full items-center rounded-md border px-3 ${birdTypeTone(formData.birdType).trigger}`}>
+                      <BirdTypeBadge value={formData.birdType || DEFAULT_BIRD_TYPE} className="text-xs" />
+                      <span className="ml-2 text-xs text-muted-foreground">Bill se auto-filled</span>
+                    </div>
+                  ) : (
+                    <Select
+                      value={formData.birdType || "__none__"}
+                      onValueChange={(v) => setFormData((f) => ({ ...f, birdType: v === "__none__" ? "" : v }))}
+                      disabled={loading}
+                    >
+                      <SelectTrigger className={`w-full ${formData.birdType ? birdTypeTone(formData.birdType).trigger : ""}`}>
+                        <SelectValue placeholder="Select chicken type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">Select chicken type...</SelectItem>
+                        {BIRD_TYPES.map((t) => (
+                          <SelectItem key={t.value} value={t.value} className={birdTypeTone(t.value).text}>
+                            <BirdTypeOption value={t.value} />
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                 </div>
 
                 {/* Remaining cages from purchase bill / linked cages when editing */}
                 {(formData.purchaseBillId || (editingId && (purchaseCages.length > 0 || loadingCages))) && (
-                  <div className="border rounded-lg p-3 bg-blue-50 space-y-2">
+                  <div className={`border rounded-lg p-3 space-y-2 ${formData.birdType ? birdTypeTone(formData.birdType).panel : "bg-blue-50"}`}>
                     <div className="flex items-center justify-between">
-                      <Label className="text-blue-900 font-semibold">
+                      <Label className={`font-semibold ${formData.birdType ? birdTypeTone(formData.birdType).title : "text-blue-900"}`}>
                         {editingId && !formData.purchaseBillId
                           ? "Cage Details (editable)"
                           : `Remaining Cages from ${formData.purchaseBillNo}`}
@@ -1093,6 +1147,20 @@ export default function GodownInwardPage() {
               </label>
               <Input type="date" className="w-full sm:w-[160px] h-10 rounded-full" value={dateRangeEnd ? `${dateRangeEnd.getFullYear()}-${String(dateRangeEnd.getMonth() + 1).padStart(2, "0")}-${String(dateRangeEnd.getDate()).padStart(2, "0")}` : ""} onChange={(e) => { const v = e.target.value; if (v) { const [y, m, d] = v.split("-").map(Number); setDateRangeEnd(new Date(y, m - 1, d)) } else { setDateRangeEnd(undefined) } }} />
             </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={listChickenType} onValueChange={setListChickenType}>
+                <SelectTrigger className="w-full sm:w-[200px] h-10 rounded-full">
+                  <SelectValue placeholder="All chicken types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </Card>
 
@@ -1111,6 +1179,7 @@ export default function GodownInwardPage() {
                     <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Entry Date</TableHead>
                     <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Inward No</TableHead>
                     <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Reference No</TableHead>
+                    <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Type</TableHead>
                     <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Source</TableHead>
                     <TableHead className="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">Birds</TableHead>
                     <TableHead className="text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">Weight (Kg)</TableHead>
@@ -1143,6 +1212,7 @@ export default function GodownInwardPage() {
                           </div>
                         </TableCell>
                         <TableCell>{entry.purchaseInvoiceNo || "-"}</TableCell>
+                        <TableCell><BirdTypeBadge value={entry.birdType} /></TableCell>
                         <TableCell>{entry.supplierName}</TableCell>
                         <TableCell className="text-right">{entry.numberOfBirds}</TableCell>
                         <TableCell className="text-right">{entry.totalWeight ? Number(entry.totalWeight).toFixed(2) : "-"}</TableCell>
@@ -1199,6 +1269,10 @@ export default function GodownInwardPage() {
                   <div className="space-y-1">
                     <Label className="text-muted-foreground">Purchase / Reference No</Label>
                     <div className="text-sm font-medium">{viewingEntry.purchaseInvoiceNo || "N/A"}</div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-muted-foreground">Chicken type</Label>
+                    <div><BirdTypeBadge value={viewingEntry.birdType} /></div>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-muted-foreground">Source / Supplier</Label>

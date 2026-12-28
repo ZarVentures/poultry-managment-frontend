@@ -18,7 +18,7 @@ import { usePermissions } from "@/lib/permissions"
 import { toast } from "sonner"
 import { getTodayIST, toLocalYMD, formatDate } from "@/lib/date-utils"
 import { advanceFromOverpayment, derivePaymentStatus } from "@/lib/payment-status"
-import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypePrintBadge, birdTypeTone } from "@/lib/bird-types"
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypePrintBadge, birdTypeTone, normalizeBirdTypeUi } from "@/lib/bird-types"
 import { BirdTypeBadge, BirdTypeOption } from "@/components/bird-type-badge"
 
 const PAYMENT_MODES = ["cash", "upi", "card", "cheque", "bank_transfer", "advance"] as const
@@ -601,7 +601,7 @@ export default function SalesPage() {
       saleMode: full.saleMode || "from_vehicle",
       vehicleId: "",
       productType: (full.productType as any) || "meat",
-      birdType: full.birdType || DEFAULT_BIRD_TYPE,
+      birdType: normalizeBirdTypeUi(full.birdType),
       ratePerKg: String(full.unitPrice || 0),
       transportCharges: String(full.transportCharges || 0),
       loadingCharges: String(full.loadingCharges || 0),
@@ -662,7 +662,7 @@ export default function SalesPage() {
         saleMode: full.saleMode || "from_vehicle",
         vehicleId: "",
         productType: (full.productType as any) || "meat",
-        birdType: full.birdType || DEFAULT_BIRD_TYPE,
+        birdType: normalizeBirdTypeUi(full.birdType),
         ratePerKg: String(full.unitPrice || 0),
         transportCharges: String(full.transportCharges || 0),
         loadingCharges: String(full.loadingCharges || 0),

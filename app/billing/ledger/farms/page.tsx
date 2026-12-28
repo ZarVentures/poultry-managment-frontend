@@ -11,6 +11,8 @@ import { Input } from '@/components/ui/input'
 import { Download, Printer, ArrowLeft, Calendar, FileText, CircleDollarSign, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import { purchasesApi, farmersApi, billingApi } from '@/lib/api'
 import { fetchOrgInfo } from '@/lib/org-info'
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE } from '@/lib/bird-types'
+import { BirdTypeBadge } from '@/components/bird-type-badge'
 
 const FarmLedgerPage = () => {
   const [farmers, setFarmers] = useState<any[]>([])
@@ -18,7 +20,8 @@ const FarmLedgerPage = () => {
   const [ledgerEntries, setLedgerEntries] = useState<any[]>([])
   const [loadingFarmers, setLoadingFarmers] = useState(true)
   const [loadingLedger, setLoadingLedger] = useState(false)
-  const [purchaseLookup, setPurchaseLookup] = useState<Record<string, { totalWeight: number; totalBirds: number; ratePerKg: number }>>({})
+  const [purchaseLookup, setPurchaseLookup] = useState<Record<string, { totalWeight: number; totalBirds: number; ratePerKg: number; birdType: string }>>({})
+  const [chickenType, setChickenType] = useState('all')
   const [orgInfo, setOrgInfo] = useState<{ name: string; location: string; phone: string }>({ name: '', location: '', phone: '' })
   const [dateFrom, setDateFrom] = useState(() => { const d = new Date(); d.setMonth(0); d.setDate(1); return d.toISOString().split('T')[0] })
   const [dateTo, setDateTo] = useState(() => new Date().toISOString().split('T')[0])
@@ -59,13 +62,14 @@ const FarmLedgerPage = () => {
     purchasesApi.getAll()
       .then((res: any) => {
         const list = Array.isArray(res) ? res : res?.data || []
-        const map: Record<string, { totalWeight: number; totalBirds: number; ratePerKg: number }> = {}
+        const map: Record<string, { totalWeight: number; totalBirds: number; ratePerKg: number; birdType: string }> = {}
         list.forEach((p: any) => {
           const birds = (p.cages || []).reduce((s: number, c: any) => s + (parseInt(c.numberOfBirds) || 0), 0)
           map[p.orderNumber] = {
             totalWeight: parseFloat(p.totalWeight) || 0,
             totalBirds: birds,
-            ratePerKg: parseFloat(p.ratePerKg) || 0
+            ratePerKg: parseFloat(p.ratePerKg) || 0,
+            birdType: p.birdType || DEFAULT_BIRD_TYPE,
           }
         })
         setPurchaseLookup(map)
@@ -87,10 +91,21 @@ const FarmLedgerPage = () => {
   const fromDateObj = new Date(dateFrom); fromDateObj.setHours(0,0,0,0);
   const toDateObj = new Date(dateTo); toDateObj.setHours(23,59,59,999);
 
+  const getEntryBirdType = (e: any) => {
+    if (e.birdType) return e.birdType
+    if (e.referenceType === 'Purchase' || e.referenceType === 'Payment') {
+      const orderNo = e.referenceId?.replace(/-P$/, '')
+      return purchaseLookup[orderNo]?.birdType || DEFAULT_BIRD_TYPE
+    }
+    return DEFAULT_BIRD_TYPE
+  }
+
+  const matchesChicken = (e: any) => chickenType === 'all' || getEntryBirdType(e) === chickenType
+
   const filteredEntries = ledgerEntries.filter(entry => {
     const entryDate = new Date(entry.date);
     entryDate.setHours(0,0,0,0);
-    return entryDate >= fromDateObj && entryDate <= toDateObj;
+    return entryDate >= fromDateObj && entryDate <= toDateObj && matchesChicken(entry);
   });
 
   // Period opening = payable carried forward (credit - debit), matching supplier ledger
@@ -98,7 +113,7 @@ const FarmLedgerPage = () => {
     .filter(entry => {
       const entryDate = new Date(entry.date);
       entryDate.setHours(0,0,0,0);
-      return entryDate < fromDateObj;
+      return entryDate < fromDateObj && matchesChicken(entry);
     })
     .reduce((acc, entry) => acc + farmPayableDelta(entry), 0);
 
@@ -107,9 +122,7 @@ const FarmLedgerPage = () => {
   const totalCredit = filteredEntries.reduce((s, e) => s + Number(e.credit || 0), 0)
   
   // Closing balance is the last entry's balance, or opening balance if no entries
-  const closingBalance = filteredEntries.length > 0 
-    ? Number(filteredEntries[filteredEntries.length - 1].balance || 0)
-    : openingBalance
+  const closingBalance = openingBalance + totalCredit - totalDebit
 
   const getEntryMeta = (e: any) => {
     if (e.referenceType === 'Purchase' || e.referenceType === 'Payment') {
@@ -122,10 +135,10 @@ const FarmLedgerPage = () => {
 
   const downloadCSV = () => {
     if (!filteredEntries.length) { alert('No data to export.'); return }
-    const headers = 'Date,Type,Reference,Birds,Weight,Rate,Debit,Credit,Balance'
+    const headers = 'Date,Type,Chicken,Reference,Birds,Weight,Rate,Debit,Credit,Balance'
     const rows = filteredEntries.map(e => {
       const m = getEntryMeta(e)
-      return `${e.date},${e.referenceType},${e.referenceId || ''},${m.totalBirds || ''},${m.totalWeight || ''},${m.ratePerKg || ''},${e.debit},${e.credit},${e.balance}`
+      return `${e.date},${e.referenceType},${getEntryBirdType(e)},${e.referenceId || ''},${m.totalBirds || ''},${m.totalWeight || ''},${m.ratePerKg || ''},${e.debit},${e.credit},${e.balance}`
     }).join('\n')
     const blob = new Blob([`${headers}\n${rows}`], { type: 'text/csv;charset=utf-8;' })
     const url = window.URL.createObjectURL(blob)
@@ -175,6 +188,7 @@ const FarmLedgerPage = () => {
       return [
         new Date(e.date + 'T00:00:00').toLocaleDateString('en-GB'),
         e.referenceType || '',
+        getEntryBirdType(e),
         e.referenceId || '-',
         m.totalBirds || '-',
         m.totalWeight ? `${m.totalWeight.toFixed(2)} kg` : '-',
@@ -186,22 +200,22 @@ const FarmLedgerPage = () => {
       ]
     })
     rows.unshift([
-      { content: 'Opening Balance', colSpan: 9, styles: { fontStyle: 'bold', halign: 'right' } },
+      { content: 'Opening Balance', colSpan: 10, styles: { fontStyle: 'bold', halign: 'right' } },
       formatMoney(openingBalance, true)
     ])
     rows.push([
-      { content: 'TOTAL FOR PERIOD', colSpan: 7, styles: { fontStyle: 'bold', halign: 'right' } },
+      { content: 'TOTAL FOR PERIOD', colSpan: 8, styles: { fontStyle: 'bold', halign: 'right' } },
       `₹${totalDebit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       `₹${totalCredit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       '',
     ])
     rows.push([
-      { content: 'Closing Balance', colSpan: 9, styles: { fontStyle: 'bold', halign: 'right' } },
+      { content: 'Closing Balance', colSpan: 10, styles: { fontStyle: 'bold', halign: 'right' } },
       formatMoney(closingBalance, true)
     ])
 
     autoTable(doc, {
-      head: [['Date', 'Type', 'Reference', 'Birds', 'Weight', 'Rate (₹/kg)', 'Remarks', 'Debit (₹)', 'Credit (₹)', 'Balance (₹)']],
+      head: [['Date', 'Type', 'Chicken', 'Reference', 'Birds', 'Weight', 'Rate (₹/kg)', 'Remarks', 'Debit (₹)', 'Credit (₹)', 'Balance (₹)']],
       body: rows,
       startY: startTableY,
       margin: { left: 10, right: 10 },
@@ -226,6 +240,7 @@ const FarmLedgerPage = () => {
       return `<tr${i % 2 === 0 ? ' style="background:#f9fafb"' : ''}>
 <td style="padding:6px 8px;border:1px solid #e5e7eb;font-size:11px">${new Date(e.date + 'T00:00:00').toLocaleDateString('en-GB')}</td>
 <td style="padding:6px 8px;border:1px solid #e5e7eb;font-size:11px">${e.referenceType || ''}</td>
+<td style="padding:6px 8px;border:1px solid #e5e7eb;font-size:11px">${getEntryBirdType(e)}</td>
 <td style="padding:6px 8px;border:1px solid #e5e7eb;font-size:11px">${e.referenceId || '-'}</td>
 <td style="padding:6px 8px;border:1px solid #e5e7eb;font-size:11px;text-align:right">${m.totalBirds || '-'}</td>
 <td style="padding:6px 8px;border:1px solid #e5e7eb;font-size:11px;text-align:right">${m.totalWeight ? m.totalWeight.toFixed(2) + ' kg' : '-'}</td>
@@ -251,12 +266,12 @@ ${org.name ? '<h2>' + org.name + '</h2>' : ''}
 <h3 style="font-weight:normal;color:#555;margin-bottom:2px">Farmer: ${selectedFarmer?.name || '-'}</h3>
 <div class="period">Period: ${new Date(dateFrom).toLocaleDateString('en-GB')} - ${new Date(dateTo).toLocaleDateString('en-GB')}</div>
 <table>
-<thead><tr><th style="width:11%">Date</th><th style="width:8%">Type</th><th style="width:10%">Reference</th><th style="width:7%;text-align:right">Birds</th><th style="width:9%;text-align:right">Weight</th><th style="width:8%;text-align:right">Rate (₹/kg)</th><th style="width:15%;text-align:right">Debit (₹)</th><th style="width:15%;text-align:right">Credit (₹)</th><th style="width:16%;text-align:right">Balance (₹)</th></tr></thead>
+<thead><tr><th style="width:10%">Date</th><th style="width:8%">Type</th><th style="width:9%">Chicken</th><th style="width:10%">Reference</th><th style="width:7%;text-align:right">Birds</th><th style="width:9%;text-align:right">Weight</th><th style="width:8%;text-align:right">Rate (₹/kg)</th><th style="width:13%;text-align:right">Debit (₹)</th><th style="width:13%;text-align:right">Credit (₹)</th><th style="width:13%;text-align:right">Balance (₹)</th></tr></thead>
 <tbody>
-<tr class="opening"><td colspan="8" style="text-align:right">Opening Balance</td><td style="text-align:right;font-weight:bold">${formatMoney(openingBalance)}</td></tr>
+<tr class="opening"><td colspan="9" style="text-align:right">Opening Balance</td><td style="text-align:right;font-weight:bold">${formatMoney(openingBalance)}</td></tr>
 ${rowsHtml}
-<tr class="summary-row"><td colspan="6" style="text-align:right">TOTAL FOR PERIOD</td><td style="text-align:right;color:#dc2626">₹${totalDebit.toLocaleString('en-IN')}</td><td style="text-align:right;color:#16a34a">₹${totalCredit.toLocaleString('en-IN')}</td><td></td></tr>
-<tr class="closing"><td colspan="8" style="text-align:right">Closing Balance</td><td style="text-align:right">${formatMoney(closingBalance)}</td></tr>
+<tr class="summary-row"><td colspan="7" style="text-align:right">TOTAL FOR PERIOD</td><td style="text-align:right;color:#dc2626">₹${totalDebit.toLocaleString('en-IN')}</td><td style="text-align:right;color:#16a34a">₹${totalCredit.toLocaleString('en-IN')}</td><td></td></tr>
+<tr class="closing"><td colspan="9" style="text-align:right">Closing Balance</td><td style="text-align:right">${formatMoney(closingBalance)}</td></tr>
 </tbody></table>
 <div style="text-align:center;font-size:10px;color:#999;margin-top:8px">Generated on ${new Date().toLocaleString('en-GB')}</div>
 <div class="no-print" style="text-align:center;margin-top:12px"><button onclick="window.print()" style="padding:10px 30px;font-size:14px;cursor:pointer">Print</button></div>
@@ -299,7 +314,19 @@ ${rowsHtml}
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground mb-1 block">To Date</label>
-              <div className="relative"><Calendar className="absolute left-3 top-3 w-4 h-4 text-gray-400" /><Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="h-10 rounded-full pl-10 w-full sm:w-[160px]" /></div>
+              <div className="relative"><Calendar className="absolute left-3 top-3 w-4 h-4 text-gray-400" />              <Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="h-10 rounded-full pl-10 w-full sm:w-[160px]" /></div>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={chickenType} onValueChange={setChickenType}>
+                <SelectTrigger className="!h-10 rounded-full w-full sm:w-[200px]"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
         </Card>
@@ -356,6 +383,7 @@ ${rowsHtml}
                 <TableRow className="bg-gray-50 dark:bg-slate-800">
                   <TableHead>Date</TableHead>
                   <TableHead>Type</TableHead>
+                  <TableHead>Chicken</TableHead>
                   <TableHead>Reference</TableHead>
                   <TableHead className="text-right">Birds</TableHead>
                   <TableHead className="text-right">Weight (kg)</TableHead>
@@ -368,15 +396,15 @@ ${rowsHtml}
               </TableHeader>
               <TableBody>
                   {loadingLedger ? (
-                  <TableRow><TableCell colSpan={10} className="text-center py-8 text-gray-500 dark:text-slate-400">Loading...</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={11} className="text-center py-8 text-gray-500 dark:text-slate-400">Loading...</TableCell></TableRow>
                 ) : (
                   <>
                     <TableRow className="bg-gray-100 dark:bg-slate-800 font-medium">
-                      <TableCell colSpan={9} className="text-right">Opening Balance </TableCell>
+                      <TableCell colSpan={10} className="text-right">Opening Balance </TableCell>
                       <TableCell className="text-right font-bold">{formatMoney(openingBalance)}</TableCell>
                     </TableRow>
                       {filteredEntries.length === 0 ? (
-                      <TableRow><TableCell colSpan={10} className="text-center py-8 text-gray-500 dark:text-slate-400">No transactions found in this date range</TableCell></TableRow>
+                      <TableRow><TableCell colSpan={11} className="text-center py-8 text-gray-500 dark:text-slate-400">No transactions found in this date range</TableCell></TableRow>
                     ) : filteredEntries.map((e, idx) => {
                       const typeLabel = e.referenceType || 'Unknown';
                       const typeColor = 
@@ -392,6 +420,7 @@ ${rowsHtml}
                           <TableCell>
                             <span className={`inline-block px-2 py-1 rounded text-xs font-semibold ${typeColor}`}>{typeLabel}</span>
                           </TableCell>
+                          <TableCell><BirdTypeBadge value={getEntryBirdType(e)} /></TableCell>
                           <TableCell className="font-mono text-sm">{e.referenceId || '-'}</TableCell>
                           <TableCell className="text-right">{(() => { const m = getEntryMeta(e); return m.totalBirds || '-' })()}</TableCell>
                           <TableCell className="text-right">{(() => { const m = getEntryMeta(e); return m.totalWeight ? `${m.totalWeight.toFixed(2)}` : '-' })()}</TableCell>
@@ -404,13 +433,13 @@ ${rowsHtml}
                       );
                     })}
                     <TableRow className="bg-gray-50 dark:bg-slate-800 border-t border-gray-300 dark:border-slate-600 font-bold">
-                      <TableCell colSpan={7} className="text-right">TOTAL FOR PERIOD</TableCell>
+                      <TableCell colSpan={8} className="text-right">TOTAL FOR PERIOD</TableCell>
                       <TableCell className="text-right text-red-600 dark:text-red-400">₹{totalDebit.toLocaleString('en-IN')}</TableCell>
                       <TableCell className="text-right text-green-600 dark:text-green-400">₹{totalCredit.toLocaleString('en-IN')}</TableCell>
                       <TableCell className="text-right"></TableCell>
                     </TableRow>
                     <TableRow className="bg-blue-50 dark:bg-blue-500/10 border-t-2 border-blue-200 dark:border-blue-500/30 font-bold text-blue-900 dark:text-blue-300">
-                      <TableCell colSpan={9} className="text-right">Closing Balance </TableCell>
+                      <TableCell colSpan={10} className="text-right">Closing Balance </TableCell>
                       <TableCell className="text-right">{formatMoney(closingBalance)}</TableCell>
                     </TableRow>
                   </>

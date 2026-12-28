@@ -20,7 +20,7 @@ import { toast } from "sonner"
 import { getApiBaseUrl } from "@/lib/api-base-url"
 import { getTodayIST, toLocalYMD, formatDate } from "@/lib/date-utils"
 import { advanceFromOverpayment, derivePaymentStatus } from "@/lib/payment-status"
-import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypeLabel, birdTypePrintBadge, birdTypeTone } from "@/lib/bird-types"
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypeLabel, birdTypePrintBadge, birdTypeTone, normalizeBirdTypeUi } from "@/lib/bird-types"
 import { BirdTypeBadge, BirdTypeOption } from "@/components/bird-type-badge"
 
 const PAYMENT_MODES = ["cash", "upi", "card", "cheque", "bank_transfer"] as const
@@ -238,7 +238,7 @@ export default function PurchasesPage() {
       farmerMobile: full.farmerMobile || "",
       farmLocation: full.farmLocation || "",
       vehicleId: full.vehicleId || "",
-      birdType: full.birdType || DEFAULT_BIRD_TYPE,
+      birdType: normalizeBirdTypeUi(full.birdType),
       purchaseMode: full.purchaseMode === "bulk" ? "bulk" : "cage",
       totalWeight: String(full.totalWeight || ""),
       totalBirds: full.totalBirds != null ? String(full.totalBirds) : "",
@@ -742,7 +742,7 @@ export default function PurchasesPage() {
                         <Label>Chicken type *</Label>
                         <Select
                           value={formData.birdType}
-                          onValueChange={(v) => setFormData((prev) => ({ ...prev, birdType: v }))}
+                          onValueChange={(v) => setFormData((prev) => ({ ...prev, birdType: normalizeBirdTypeUi(v) }))}
                           disabled={loading}
                         >
                           <SelectTrigger className={`w-full ${birdTypeTone(formData.birdType).trigger}`}><SelectValue /></SelectTrigger>

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AlertTriangle, Download, Printer, ChevronLeft, ChevronRight, Search, CircleDollarSign, BadgeDollarSign, Users } from 'lucide-react'
 import { reportsApi } from '@/lib/api'
+import { BIRD_TYPES } from '@/lib/bird-types'
 import { Input } from '@/components/ui/input'
 import { escapeHtml, fetchOrgInfo, type OrgInfo } from '@/lib/org-info'
 
@@ -27,6 +28,7 @@ const OutstandingReportPage = () => {
   const [data, setData] = useState<RetailerOutstanding[]>([])
   const [loading, setLoading] = useState(true)
   const [sortBy, setSortBy] = useState('outstanding')
+  const [chickenType, setChickenType] = useState('all')
   const [search, setSearch] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -42,6 +44,7 @@ const OutstandingReportPage = () => {
         limit: pageSize,
         sortBy,
         search: search || undefined,
+        birdType: chickenType,
       })
       setData(res.data)
       setTotalItems(res.total)
@@ -59,7 +62,7 @@ const OutstandingReportPage = () => {
 
   useEffect(() => {
     fetchData()
-  }, [currentPage, sortBy, search])
+  }, [currentPage, sortBy, search, chickenType])
 
   const sorted = data // Already sorted by backend
 
@@ -233,6 +236,18 @@ const OutstandingReportPage = () => {
                 <SelectContent>
                   <SelectItem value="outstanding">Outstanding (Highest)</SelectItem>
                   <SelectItem value="name">Name (A-Z)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={chickenType} onValueChange={(v) => { setChickenType(v); setCurrentPage(1) }}>
+                <SelectTrigger className="!h-10 rounded-full w-full sm:w-[200px]"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>

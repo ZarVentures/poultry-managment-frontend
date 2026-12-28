@@ -1,10 +1,10 @@
 export const BIRD_TYPES = [
-  { value: 'broiler', label: 'Broiler Chicken' },
-  { value: 'layer', label: 'Layer Chicken' },
-  { value: 'country', label: 'Country Chicken (Desi)' },
-  { value: 'kadaknath', label: 'Kadaknath Chicken' },
-  { value: 'vanaraja', label: 'Vanaraja Chicken' },
-  { value: 'giriraja', label: 'Giriraja Chicken' },
+  { value: 'broiler', label: 'Broiler' },
+  { value: 'layer', label: 'Layer' },
+  { value: 'cockrail', label: 'Cockrail' },
+  { value: 'kadaknath', label: 'Kadaknath' },
+  { value: 'desi', label: 'Desi' },
+  { value: 'parent', label: 'Parent' },
 ] as const
 
 export type BirdType = (typeof BIRD_TYPES)[number]['value']
@@ -21,6 +21,17 @@ export type BirdTypeTone = {
   title: string
   printBg: string
   printFg: string
+}
+
+const BIRD_TYPE_ALIASES: Record<string, BirdType> = {
+  broiler: 'broiler',
+  layer: 'layer',
+  cockrail: 'cockrail',
+  cockerel: 'cockrail',
+  kadaknath: 'kadaknath',
+  desi: 'desi',
+  country: 'desi',
+  parent: 'parent',
 }
 
 const BIRD_TYPE_TONES: Record<BirdType, BirdTypeTone> = {
@@ -46,16 +57,16 @@ const BIRD_TYPE_TONES: Record<BirdType, BirdTypeTone> = {
     printBg: '#e0f2fe',
     printFg: '#0c4a6e',
   },
-  country: {
-    text: '!text-lime-700 dark:!text-lime-400',
-    chip: 'border-lime-200 bg-lime-100 !text-lime-800 dark:border-lime-800 dark:bg-lime-500/15 dark:!text-lime-300',
-    dot: 'bg-lime-600',
-    trigger: 'border-lime-300 bg-lime-50 text-lime-950 dark:border-lime-700 dark:bg-lime-950/30 dark:text-lime-100',
-    panel: 'border-lime-200 bg-lime-50/80 dark:border-lime-800 dark:bg-lime-950/20',
-    header: 'border-lime-100 bg-lime-50 dark:border-lime-900 dark:bg-lime-950/30',
-    title: 'text-lime-900 dark:text-lime-200',
-    printBg: '#ecfccb',
-    printFg: '#3f6212',
+  cockrail: {
+    text: '!text-violet-700 dark:!text-violet-400',
+    chip: 'border-violet-200 bg-violet-100 !text-violet-800 dark:border-violet-800 dark:bg-violet-500/15 dark:!text-violet-300',
+    dot: 'bg-violet-500',
+    trigger: 'border-violet-300 bg-violet-50 text-violet-950 dark:border-violet-700 dark:bg-violet-950/30 dark:text-violet-100',
+    panel: 'border-violet-200 bg-violet-50/80 dark:border-violet-800 dark:bg-violet-950/20',
+    header: 'border-violet-100 bg-violet-50 dark:border-violet-900 dark:bg-violet-950/30',
+    title: 'text-violet-900 dark:text-violet-200',
+    printBg: '#ede9fe',
+    printFg: '#4c1d95',
   },
   kadaknath: {
     text: '!text-slate-800 dark:!text-slate-200',
@@ -68,18 +79,18 @@ const BIRD_TYPE_TONES: Record<BirdType, BirdTypeTone> = {
     printBg: '#e2e8f0',
     printFg: '#1e293b',
   },
-  vanaraja: {
-    text: '!text-violet-700 dark:!text-violet-400',
-    chip: 'border-violet-200 bg-violet-100 !text-violet-800 dark:border-violet-800 dark:bg-violet-500/15 dark:!text-violet-300',
-    dot: 'bg-violet-500',
-    trigger: 'border-violet-300 bg-violet-50 text-violet-950 dark:border-violet-700 dark:bg-violet-950/30 dark:text-violet-100',
-    panel: 'border-violet-200 bg-violet-50/80 dark:border-violet-800 dark:bg-violet-950/20',
-    header: 'border-violet-100 bg-violet-50 dark:border-violet-900 dark:bg-violet-950/30',
-    title: 'text-violet-900 dark:text-violet-200',
-    printBg: '#ede9fe',
-    printFg: '#4c1d95',
+  desi: {
+    text: '!text-lime-700 dark:!text-lime-400',
+    chip: 'border-lime-200 bg-lime-100 !text-lime-800 dark:border-lime-800 dark:bg-lime-500/15 dark:!text-lime-300',
+    dot: 'bg-lime-600',
+    trigger: 'border-lime-300 bg-lime-50 text-lime-950 dark:border-lime-700 dark:bg-lime-950/30 dark:text-lime-100',
+    panel: 'border-lime-200 bg-lime-50/80 dark:border-lime-800 dark:bg-lime-950/20',
+    header: 'border-lime-100 bg-lime-50 dark:border-lime-900 dark:bg-lime-950/30',
+    title: 'text-lime-900 dark:text-lime-200',
+    printBg: '#ecfccb',
+    printFg: '#3f6212',
   },
-  giriraja: {
+  parent: {
     text: '!text-rose-700 dark:!text-rose-400',
     chip: 'border-rose-200 bg-rose-100 !text-rose-800 dark:border-rose-800 dark:bg-rose-500/15 dark:!text-rose-300',
     dot: 'bg-rose-500',
@@ -94,12 +105,13 @@ const BIRD_TYPE_TONES: Record<BirdType, BirdTypeTone> = {
 
 export function normalizeBirdTypeUi(value?: string | null): BirdType {
   const slug = String(value || '').trim().toLowerCase()
+  if (BIRD_TYPE_ALIASES[slug]) return BIRD_TYPE_ALIASES[slug]
   return BIRD_TYPES.some((t) => t.value === slug) ? (slug as BirdType) : DEFAULT_BIRD_TYPE
 }
 
 export function birdTypeLabel(value?: string | null): string {
-  const found = BIRD_TYPES.find((t) => t.value === value)
-  return found?.label || 'Broiler Chicken'
+  const found = BIRD_TYPES.find((t) => t.value === normalizeBirdTypeUi(value))
+  return found?.label || 'Broiler'
 }
 
 export function birdTypeTone(value?: string | null): BirdTypeTone {

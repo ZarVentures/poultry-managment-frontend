@@ -15,6 +15,8 @@ import {
 import { godownApi, mortalityApi, type GodownSale, type MortalityRecord, type StockLedgerEntry, type StockLedgerResponse } from "@/lib/api"
 import { fetchOrgInfo } from "@/lib/org-info"
 import { toast } from "sonner"
+import { BIRD_TYPES } from "@/lib/bird-types"
+import { BirdTypeBadge } from "@/components/bird-type-badge"
 
 function fmtNum(n: number, digits = 0) {
   return Number(n || 0).toLocaleString("en-IN", {
@@ -98,6 +100,7 @@ export default function StockLedgerPage() {
   const [dateFrom, setDateFrom] = useState(yearStart)
   const [dateTo, setDateTo] = useState(() => new Date().toISOString().split("T")[0])
   const [type, setType] = useState("all")
+  const [chickenType, setChickenType] = useState("all")
   const [search, setSearch] = useState("")
   const [searchInput, setSearchInput] = useState("")
   const [loading, setLoading] = useState(false)
@@ -116,6 +119,7 @@ export default function StockLedgerPage() {
           startDate: dateFrom,
           endDate: dateTo,
           type,
+          birdType: chickenType,
           search: search || undefined,
         }),
         godownApi.sales.getAll().catch(() => []),
@@ -147,7 +151,7 @@ export default function StockLedgerPage() {
   useEffect(() => {
     fetchLedger()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateFrom, dateTo, type, search])
+  }, [dateFrom, dateTo, type, chickenType, search])
 
   const entries = ledger?.entries || []
   const opening = ledger?.opening || { birds: 0, weight: 0 }
@@ -179,13 +183,13 @@ export default function StockLedgerPage() {
       return
     }
     const headers = [
-      "Date", "Type", "Reference", "Party", "Purchase Invoice",
+      "Date", "Type", "Chicken Type", "Reference", "Party", "Purchase Invoice",
       "Birds In", "Birds Out", "Weight In (kg)", "Weight Out (kg)",
       "Average Weight (kg/bird)", "Weighed (kg)", "Weight Loss (kg)",
       "Rate/kg", "Amount", "Balance Birds", "Balance Weight (kg)", "Notes",
     ].join(",")
     const openingRow = [
-      dateFrom, "OPENING", "-", "Opening Balance", "",
+      dateFrom, "OPENING", chickenType === "all" ? "" : chickenType, "-", "Opening Balance", "",
       "", "", "", "",
       avgWeight ? avgWeight.toFixed(2) : "",
       "", "",
@@ -194,6 +198,7 @@ export default function StockLedgerPage() {
     const rows = entries.map((e) => [
       e.date,
       e.movementType,
+      e.birdType || "",
       `"${e.referenceNo || ""}"`,
       `"${(e.party || "").replace(/"/g, '""')}"`,
       e.purchaseInvoiceNo || "",
@@ -211,7 +216,7 @@ export default function StockLedgerPage() {
       `"${(e.notes || "").replace(/"/g, '""')}"`,
     ].join(","))
     const closingRow = [
-      dateTo, "CLOSING", "-", "Closing Balance", "",
+      dateTo, "CLOSING", chickenType === "all" ? "" : chickenType, "-", "Closing Balance", "",
       period.birdsIn, period.birdsOut, period.weightIn, period.weightOut,
       avgWeight ? avgWeight.toFixed(2) : "",
       "", weightLoss ? weightLoss.toFixed(2) : "",
@@ -268,7 +273,7 @@ export default function StockLedgerPage() {
 
     const body: any[] = [
       [
-        { content: "Opening Balance", colSpan: 8, styles: { fontStyle: "bold" as const, halign: "right" as const } },
+        { content: "Opening Balance", colSpan: 9, styles: { fontStyle: "bold" as const, halign: "right" as const } },
         avgWeight ? fmtNum(avgWeight, 2) : "-",
         "-",
         String(opening.birds),
@@ -278,6 +283,7 @@ export default function StockLedgerPage() {
       ...entries.map((e) => [
         fmtDate(e.date),
         e.movementType,
+        e.birdType || "-",
         e.referenceNo,
         e.party || "-",
         e.birdsIn || "-",
@@ -291,7 +297,7 @@ export default function StockLedgerPage() {
         e.amount != null ? `₹${fmtNum(e.amount, 2)}` : "-",
       ]),
       [
-        { content: "Closing Balance", colSpan: 8, styles: { fontStyle: "bold" as const, halign: "right" as const } },
+        { content: "Closing Balance", colSpan: 9, styles: { fontStyle: "bold" as const, halign: "right" as const } },
         avgWeight ? fmtNum(avgWeight, 2) : "-",
         "-",
         String(closing.birds),
@@ -302,7 +308,7 @@ export default function StockLedgerPage() {
 
     autoTable(doc, {
       startY: titleY + 16,
-      head: [["Date", "Type", "Ref", "Party", "In", "Out", "Wt In", "Wt Out", "Avg Wt", "Wt Loss", "Bal Birds", "Bal Wt", "Amount"]],
+      head: [["Date", "Type", "Chicken", "Ref", "Party", "In", "Out", "Wt In", "Wt Out", "Avg Wt", "Wt Loss", "Bal Birds", "Bal Wt", "Amount"]],
       body,
       styles: { fontSize: 7, cellPadding: 1.5 },
       headStyles: { fillColor: [30, 64, 175], fontSize: 7 },
@@ -325,6 +331,7 @@ export default function StockLedgerPage() {
           <tr>
             <td>${esc(fmtDate(e.date))}</td>
             <td>${esc(e.movementType)}</td>
+            <td>${esc(e.birdType || "—")}</td>
             <td>${esc(e.referenceNo)}</td>
             <td>${esc(e.party || "-")}</td>
             <td>${esc(e.purchaseInvoiceNo || "—")}</td>
@@ -339,7 +346,7 @@ export default function StockLedgerPage() {
             <td class="num">${fmtNum(e.runningBirds)}</td>
             <td class="num">${fmtNum(e.runningWeight, 2)} kg</td>
           </tr>`).join("")
-      : `<tr><td colspan="15" style="text-align:center;padding:16px">No stock movements in this period</td></tr>`
+      : `<tr><td colspan="16" style="text-align:center;padding:16px">No stock movements in this period</td></tr>`
 
     const html = `<!DOCTYPE html>
       <html>
@@ -390,7 +397,7 @@ export default function StockLedgerPage() {
           <table class="ledger">
             <thead>
               <tr>
-                <th>Date</th><th>Type</th><th>Reference</th><th>Party</th><th>Purchase Inv</th>
+                <th>Date</th><th>Type</th><th>Chicken</th><th>Reference</th><th>Party</th><th>Purchase Inv</th>
                 <th>Birds In</th><th>Birds Out</th><th>Wt In</th><th>Wt Out</th>
                 <th>Avg Wt</th><th>Wt Loss</th>
                 <th>Rate</th><th>Amount</th><th>Bal. Birds</th><th>Bal. Wt</th>
@@ -398,7 +405,7 @@ export default function StockLedgerPage() {
             </thead>
             <tbody>
               <tr class="open">
-                <td colspan="5" style="text-align:right">Opening Balance (${esc(fmtDate(dateFrom))})</td>
+                <td colspan="6" style="text-align:right">Opening Balance (${esc(fmtDate(dateFrom))})</td>
                 <td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>
                 <td class="num">${fmtNum(avgWeight, 2)}</td><td class="num">—</td>
                 <td class="num">—</td><td class="num">—</td>
@@ -407,7 +414,7 @@ export default function StockLedgerPage() {
               </tr>
               ${rows}
               <tr class="totals">
-                <td colspan="5" style="text-align:right">Period Totals</td>
+                <td colspan="6" style="text-align:right">Period Totals</td>
                 <td class="num">+${fmtNum(period.birdsIn)}</td>
                 <td class="num">−${fmtNum(period.birdsOut)}</td>
                 <td class="num">${fmtNum(period.weightIn, 2)}</td>
@@ -419,7 +426,7 @@ export default function StockLedgerPage() {
                 <td></td><td></td>
               </tr>
               <tr class="close">
-                <td colspan="5" style="text-align:right">Closing Balance (${esc(fmtDate(dateTo))})</td>
+                <td colspan="6" style="text-align:right">Closing Balance (${esc(fmtDate(dateTo))})</td>
                 <td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>
                 <td class="num">${fmtNum(avgWeight, 2)}</td><td class="num">—</td>
                 <td class="num">—</td><td class="num">—</td>
@@ -633,6 +640,20 @@ export default function StockLedgerPage() {
                 </SelectContent>
               </Select>
             </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={chickenType} onValueChange={setChickenType}>
+                <SelectTrigger className="rounded-full">
+                  <SelectValue placeholder="All chicken types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </Card>
         <Card className="overflow-hidden rounded-2xl">
@@ -642,6 +663,7 @@ export default function StockLedgerPage() {
                 <TableRow className="bg-muted/50 hover:bg-muted/50">
                   <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Date</TableHead>
                   <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Type</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Chicken</TableHead>
                   <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Reference</TableHead>
                   <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Party / Detail</TableHead>
                   <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Purchase Inv</TableHead>
@@ -659,7 +681,7 @@ export default function StockLedgerPage() {
               </TableHeader>
               <TableBody>
                 <TableRow className="bg-blue-50/80 font-medium dark:bg-blue-900/15">
-                  <TableCell colSpan={5} className="text-right text-blue-800 dark:text-blue-300">
+                  <TableCell colSpan={6} className="text-right text-blue-800 dark:text-blue-300">
                     Opening Balance ({fmtDate(dateFrom)})
                   </TableCell>
                   <TableCell className="text-right">—</TableCell>
@@ -676,13 +698,13 @@ export default function StockLedgerPage() {
 
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={15} className="text-center py-10 text-muted-foreground animate-pulse">
+                    <TableCell colSpan={16} className="text-center py-10 text-muted-foreground animate-pulse">
                       Loading stock movements...
                     </TableCell>
                   </TableRow>
                 ) : entries.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={15} className="text-center py-10 text-muted-foreground">
+                    <TableCell colSpan={16} className="text-center py-10 text-muted-foreground">
                       No stock movements in this period
                     </TableCell>
                   </TableRow>
@@ -695,6 +717,7 @@ export default function StockLedgerPage() {
                           {e.movementType}
                         </span>
                       </TableCell>
+                      <TableCell><BirdTypeBadge value={e.birdType} /></TableCell>
                       <TableCell className="font-mono text-xs">{e.referenceNo}</TableCell>
                       <TableCell className="max-w-[180px] truncate" title={e.party}>{e.party}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{e.purchaseInvoiceNo || "—"}</TableCell>
@@ -736,7 +759,7 @@ export default function StockLedgerPage() {
                 )}
 
                 <TableRow className="bg-slate-100 font-medium border-t-2 dark:bg-slate-800/50">
-                  <TableCell colSpan={5} className="text-right dark:text-slate-200">Period Totals</TableCell>
+                  <TableCell colSpan={6} className="text-right dark:text-slate-200">Period Totals</TableCell>
                   <TableCell className="text-right text-emerald-700">+{fmtNum(period.birdsIn)}</TableCell>
                   <TableCell className="text-right text-orange-700">−{fmtNum(period.birdsOut)}</TableCell>
                   <TableCell className="text-right">{fmtNum(period.weightIn, 2)}</TableCell>
@@ -753,7 +776,7 @@ export default function StockLedgerPage() {
                 </TableRow>
 
                 <TableRow className="bg-indigo-50 font-bold dark:bg-indigo-900/15">
-                  <TableCell colSpan={5} className="text-right text-indigo-900 dark:text-indigo-300">
+                  <TableCell colSpan={6} className="text-right text-indigo-900 dark:text-indigo-300">
                     Closing Balance ({fmtDate(dateTo)})
                   </TableCell>
                   <TableCell className="text-right">—</TableCell>
