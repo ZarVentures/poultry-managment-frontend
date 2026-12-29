@@ -215,6 +215,7 @@ export interface Sale {
   saleDate: string;
   saleMode: 'from_vehicle' | 'from_godown';
   productType: 'eggs' | 'meat' | 'chicks' | 'other';
+  birdType?: string;
   quantity: number;
   unit?: string;
   unitPrice: number;
@@ -246,6 +247,7 @@ export interface CreateSaleDto {
   saleDate: string;
   saleMode: 'from_vehicle' | 'from_godown';
   productType: 'eggs' | 'meat' | 'chicks' | 'other';
+  birdType?: string;
   quantity: string;
   unit?: string;
   unitPrice: string;
@@ -324,6 +326,8 @@ export interface PurchaseOrderCage {
   godownSaleId?: string;
   godownSaleBirds?: number;
   godownInwardId?: string;
+  purchaseOrderId?: string;
+  purchaseOrder?: { orderNumber?: string; birdType?: string; supplierName?: string };
 }
 
 // Purchase Order DTO Items (backend expects strings for quantity and unitCost)
@@ -358,6 +362,7 @@ export interface PurchaseOrder {
   farmerMobile?: string;
   farmLocation?: string;
   vehicleId?: string;
+  birdType?: string;
   purchaseMode?: 'cage' | 'bulk';
   totalBirds?: number | null;
   remainingWeight?: number | null;
@@ -431,6 +436,7 @@ export interface GodownInward {
   entryDate: string;
   inwardNo?: string;
   purchaseInvoiceNo?: string;
+  birdType?: string;
   supplierName?: string;
   vehicleId?: string;
   numberOfBirds: number;
@@ -451,6 +457,7 @@ export interface GodownSale {
   saleDate: string;
   saleNo?: string;
   invoiceNumber?: string;
+  birdType?: string;
   customerName: string;
   retailerId?: string;
   vehicleId?: string;
@@ -518,6 +525,7 @@ export interface GodownSummary {
   totalInwardValue?: number;
   totalSoldValue?: number;
   currentValue?: number;
+  byType?: { birdType: string; birds: number; weight: number; value: number }[];
 }
 
 export interface StockLedgerEntry {
@@ -541,6 +549,7 @@ export interface StockLedgerEntry {
   weighedKg?: number | null;
   weightLoss?: number | null;
   notes?: string | null;
+  birdType?: string | null;
   runningBirds: number;
   runningWeight: number;
 }
@@ -622,6 +631,8 @@ export interface MortalityRecord {
   cause: string;
   notes?: string;
   source?: 'godown' | 'travel_sales';
+  birdType?: string;
+  purchaseOrder?: { orderNumber?: string; birdType?: string; supplierName?: string };
   godownMortalityId?: string;
   mortalityDate?: string;
   createdAt?: string;
@@ -1430,6 +1441,7 @@ export const purchasesApi = {
     status?: string;
     page?: number;
     limit?: number;
+    birdType?: string;
   }) => {
     const params = new URLSearchParams();
     if (filters?.startDate) params.append('startDate', filters.startDate);
@@ -1438,6 +1450,7 @@ export const purchasesApi = {
     if (filters?.status) params.append('status', filters.status);
     if (filters?.page) params.append('page', String(filters.page));
     if (filters?.limit) params.append('limit', String(filters.limit));
+    if (filters?.birdType && filters.birdType !== 'all') params.append('birdType', filters.birdType);
     return apiRequest<any>(`/purchases?${params.toString()}`);
   },
 
@@ -1447,6 +1460,7 @@ export const purchasesApi = {
     orderDate: string;
     supplierName: string;
     purchaseMode?: 'cage' | 'bulk';
+    birdType?: string;
     totalWeight?: number;
     totalBirds?: number | null;
     remainingWeight?: number | null;
@@ -1712,11 +1726,13 @@ export const godownApi = {
     endDate?: string
     type?: string
     search?: string
+    birdType?: string
   }) => {
     const q = new URLSearchParams()
     if (filters?.startDate) q.set('startDate', filters.startDate)
     if (filters?.endDate) q.set('endDate', filters.endDate)
     if (filters?.type && filters.type !== 'all') q.set('type', filters.type)
+    if (filters?.birdType && filters.birdType !== 'all') q.set('birdType', filters.birdType)
     if (filters?.search) q.set('search', filters.search)
     const s = q.toString()
     return apiRequest<StockLedgerResponse>(`/godown/stock-ledger${s ? `?${s}` : ''}`)
@@ -1890,7 +1906,7 @@ export const permissionsApi = {
 // REPORTS API
 // ============================================
 export const reportsApi = {
-  getOutstandingReport: (filters?: { page?: number; limit?: number; sortBy?: string; startDate?: string; endDate?: string; retailerId?: string; paymentStatus?: string; search?: string }) => {
+  getOutstandingReport: (filters?: { page?: number; limit?: number; sortBy?: string; startDate?: string; endDate?: string; retailerId?: string; paymentStatus?: string; search?: string; birdType?: string }) => {
     const params = new URLSearchParams();
     if (filters?.page) params.append('page', String(filters.page));
     if (filters?.limit) params.append('limit', String(filters.limit));
@@ -1900,6 +1916,7 @@ export const reportsApi = {
     if (filters?.retailerId) params.append('retailerId', filters.retailerId);
     if (filters?.paymentStatus) params.append('paymentStatus', filters.paymentStatus);
     if (filters?.search) params.append('search', filters.search);
+    if (filters?.birdType && filters.birdType !== 'all') params.append('birdType', filters.birdType);
     return apiRequest<{
       data: any[];
       total: number;
@@ -1909,13 +1926,14 @@ export const reportsApi = {
     }>(`/reports/outstanding?${params.toString()}`);
   },
 
-  getCollectionReport: (filters?: { startDate?: string; endDate?: string; mode?: string; page?: number; limit?: number }) => {
+  getCollectionReport: (filters?: { startDate?: string; endDate?: string; mode?: string; page?: number; limit?: number; birdType?: string }) => {
     const params = new URLSearchParams();
     if (filters?.startDate) params.append('startDate', filters.startDate);
     if (filters?.endDate) params.append('endDate', filters.endDate);
     if (filters?.mode) params.append('mode', filters.mode);
     if (filters?.page) params.append('page', String(filters.page));
     if (filters?.limit) params.append('limit', String(filters.limit));
+    if (filters?.birdType && filters.birdType !== 'all') params.append('birdType', filters.birdType);
     return apiRequest<{
       data: any[];
       total: number;
@@ -2012,10 +2030,11 @@ export const mortalityApi = {
     return apiRequest<MortalityRecord[]>(`/mortality?${params.toString()}`);
   },
 
-  getStats: (startDate?: string, endDate?: string) => {
+  getStats: (startDate?: string, endDate?: string, birdType?: string) => {
     const params = new URLSearchParams();
     if (startDate) params.append('startDate', startDate);
     if (endDate) params.append('endDate', endDate);
+    if (birdType && birdType !== 'all') params.append('birdType', birdType);
     const qs = params.toString();
     return apiRequest<{
       totalBirdsPurchased: number;
@@ -2093,10 +2112,11 @@ export const productsApi = {
 // ============================================
 export const billingApi = {
   getSummary: () => apiRequest<any>('/billing/summary'),
-  getCompanyReport: (fromDate?: string, toDate?: string) => {
+  getCompanyReport: (fromDate?: string, toDate?: string, birdType?: string) => {
     const params = new URLSearchParams();
     if (fromDate) params.append('from', fromDate);
     if (toDate) params.append('to', toDate);
+    if (birdType && birdType !== 'all') params.append('birdType', birdType);
     const qs = params.toString();
     return apiRequest<any>(`/billing/company-report${qs ? `?${qs}` : ''}`);
   },

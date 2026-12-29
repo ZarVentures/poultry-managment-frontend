@@ -17,6 +17,9 @@ import {
 } from "lucide-react"
 import { farmersApi, retailersApi, vehiclesApi, purchasesApi, salesApi, mortalityApi, godownApi } from "@/lib/api"
 import { getApiBaseUrl } from "@/lib/api-base-url"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE } from "@/lib/bird-types"
+import { BirdTypeBadge } from "@/components/bird-type-badge"
 
 const EXPENSE_COLORS: Record<string, string> = {
   feed: "#10b981", labor: "#6366f1", medicine: "#f59e0b",
@@ -61,6 +64,7 @@ export default function DashboardPage() {
   // Date range filter
   const [dateRangeStart, setDateRangeStart] = useState<Date | undefined>(undefined)
   const [dateRangeEnd, setDateRangeEnd] = useState<Date | undefined>(undefined)
+  const [chickenType, setChickenType] = useState("all")
 
   // Live counts
   const [farmerCount, setFarmerCount] = useState(0)
@@ -81,7 +85,7 @@ export default function DashboardPage() {
   const authFetch = (url: string) =>
     fetch(url, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json())
 
-  const loadDashboard = async (startDate?: Date, endDate?: Date) => {
+  const loadDashboard = async (startDate?: Date, endDate?: Date, birdType = chickenType) => {
     try {
       setLoading(true)
 
@@ -102,6 +106,7 @@ export default function DashboardPage() {
         const day = String(endDate.getDate()).padStart(2, '0')
         dateParams.set("endDate", `${year}-${month}-${day}`)
       }
+      if (birdType && birdType !== "all") dateParams.set("birdType", birdType)
       const dateQuery = dateParams.toString() ? `?${dateParams.toString()}` : ""
 
       const [
@@ -127,6 +132,7 @@ export default function DashboardPage() {
           endDate
             ? `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, "0")}-${String(endDate.getDate()).padStart(2, "0")}`
             : undefined,
+          birdType,
         ),
         godownApi.getSummary(),
       ])
@@ -154,14 +160,18 @@ export default function DashboardPage() {
 
       // Recent 5 sales
       const salesArr = (sales as any).data || sales
-      const sortedSales = [...(Array.isArray(salesArr) ? salesArr : [])].sort(
+      const sortedSales = [...(Array.isArray(salesArr) ? salesArr : [])]
+        .filter((s) => birdType === "all" || (s.birdType || DEFAULT_BIRD_TYPE) === birdType)
+        .sort(
         (a, b) => new Date(b.saleDate || b.createdAt).getTime() - new Date(a.saleDate || a.createdAt).getTime()
       )
       setRecentSales(sortedSales.slice(0, 5))
 
       // Recent 5 purchases
       const purchasesArr = (purchases as any).data || purchases
-      const sortedPurchases = [...(Array.isArray(purchasesArr) ? purchasesArr : [])].sort(
+      const sortedPurchases = [...(Array.isArray(purchasesArr) ? purchasesArr : [])]
+        .filter((p) => birdType === "all" || (p.birdType || DEFAULT_BIRD_TYPE) === birdType)
+        .sort(
         (a, b) => new Date(b.orderDate || b.createdAt).getTime() - new Date(a.orderDate || a.createdAt).getTime()
       )
       setRecentPurchases(sortedPurchases.slice(0, 5))
@@ -202,10 +212,10 @@ export default function DashboardPage() {
     }
   }, [])
 
-  const handleDateRangeChange = (start: Date | undefined, end: Date | undefined) => {
+  const handleDateRangeChange = (start: Date | undefined, end: Date | undefined, birdType = chickenType) => {
     setDateRangeStart(start)
     setDateRangeEnd(end)
-    loadDashboard(start, end)
+    loadDashboard(start, end, birdType)
   }
 
   const netPL = kpis ? Number(kpis.profit ?? 0) : 0
@@ -317,6 +327,27 @@ export default function DashboardPage() {
         })}
       </span>
     )}
+
+    <div>
+      <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+      <Select
+        value={chickenType}
+        onValueChange={(v) => {
+          setChickenType(v)
+          loadDashboard(dateRangeStart, dateRangeEnd, v)
+        }}
+      >
+        <SelectTrigger className="rounded-full w-full sm:w-[200px] h-10">
+          <SelectValue placeholder="All chicken types" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All chicken types</SelectItem>
+          {BIRD_TYPES.map((t) => (
+            <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
 
     {!dateRangeStart && (
       <span className="h-10 rounded-full border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground flex items-center justify-center">
@@ -540,7 +571,10 @@ export default function DashboardPage() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-foreground">{sale.customerName || sale.invoiceNumber}</p>
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">{sale.saleDate?.split("T")[0]} · {sale.productType}</p>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <span>{sale.saleDate?.split("T")[0]} · {sale.productType}</span>
+                          <BirdTypeBadge value={sale.birdType} />
+                        </p>
                       </div>
                       <div className="shrink-0 text-right">
                         <p className="text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">₹{Number(sale.totalAmount || 0).toLocaleString()}</p>
@@ -585,7 +619,10 @@ export default function DashboardPage() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-foreground">{po.supplierName || po.orderNumber}</p>
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">{po.orderDate?.split("T")[0]} · {po.orderNumber}</p>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <span>{po.orderDate?.split("T")[0]} · {po.orderNumber}</span>
+                          <BirdTypeBadge value={po.birdType} />
+                        </p>
                       </div>
                       <div className="shrink-0 text-right">
                         <p className="text-sm font-semibold tabular-nums text-red-600 dark:text-red-400">₹{Number(po.totalAmount || 0).toLocaleString()}</p>

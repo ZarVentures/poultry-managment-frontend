@@ -8,8 +8,11 @@ import { Bird, ChevronLeft, ChevronRight, Warehouse, Gauge, PackagePlus, Package
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { godownApi, settingsApi, type StockLedgerEntry } from "@/lib/api"
 import { toast } from "sonner"
+import { BIRD_TYPES } from "@/lib/bird-types"
+import { BirdTypeBadge } from "@/components/bird-type-badge"
 
 const DEFAULT_CAPACITY = 10000
 const CAPACITY_SETTING_KEY = "godown_capacity"
@@ -58,6 +61,7 @@ export default function InventoryPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [dateRangeStart, setDateRangeStart] = useState<Date | undefined>(undefined)
   const [dateRangeEnd, setDateRangeEnd] = useState<Date | undefined>(undefined)
+  const [chickenType, setChickenType] = useState("all")
 
   useEffect(() => {
     setMounted(true)
@@ -67,7 +71,7 @@ export default function InventoryPage() {
     if (!mounted) return
     fetchOverviewData()
     fetchMovements()
-  }, [mounted, dateRangeStart, dateRangeEnd])
+  }, [mounted, dateRangeStart, dateRangeEnd, chickenType])
 
   useEffect(() => {
     const refresh = () => {
@@ -101,6 +105,7 @@ export default function InventoryPage() {
       const data = await godownApi.getStockLedger({
         startDate: toYmd(dateRangeStart),
         endDate: toYmd(dateRangeEnd),
+        birdType: chickenType,
       })
       setMovements(data?.entries || [])
       setCurrentPage(1)
@@ -250,6 +255,20 @@ export default function InventoryPage() {
               </label>
               <Input type="date" className="w-full sm:w-[160px] h-10 rounded-full" value={dateRangeEnd ? toYmd(dateRangeEnd) : ""} onChange={(e) => { const v = e.target.value; if (v) { const [y, m, d] = v.split("-").map(Number); setDateRangeEnd(new Date(y, m - 1, d)) } else { setDateRangeEnd(undefined) } }} />
             </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={chickenType} onValueChange={setChickenType}>
+                <SelectTrigger className="w-full sm:w-[200px] h-10 rounded-full">
+                  <SelectValue placeholder="All chicken types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </Card>
 
@@ -261,6 +280,7 @@ export default function InventoryPage() {
                   <TableRow className="border-b bg-muted/40 hover:bg-muted/40">
                     <TableHead className="whitespace-nowrap px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:px-6">Date</TableHead>
                     <TableHead className="whitespace-nowrap px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Type</TableHead>
+                    <TableHead className="whitespace-nowrap px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Chicken</TableHead>
                     <TableHead className="whitespace-nowrap px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Reference</TableHead>
                     <TableHead className="whitespace-nowrap px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Party</TableHead>
                     <TableHead className="whitespace-nowrap px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-right">Birds In</TableHead>
@@ -271,13 +291,13 @@ export default function InventoryPage() {
                 <TableBody>
                   {loading ? (
                     <TableRow className="hover:bg-transparent">
-                      <TableCell colSpan={7} className="h-28 px-4 text-center text-sm text-muted-foreground sm:px-6">
+                      <TableCell colSpan={8} className="h-28 px-4 text-center text-sm text-muted-foreground sm:px-6">
                         Loading movements...
                       </TableCell>
                     </TableRow>
                   ) : pageRows.length === 0 ? (
                     <TableRow className="hover:bg-transparent">
-                      <TableCell colSpan={7} className="h-28 px-4 text-center text-sm text-muted-foreground sm:px-6">
+                      <TableCell colSpan={8} className="h-28 px-4 text-center text-sm text-muted-foreground sm:px-6">
                         No inward, sale, return, or mortality movements found
                       </TableCell>
                     </TableRow>
@@ -294,6 +314,9 @@ export default function InventoryPage() {
                           <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wide ${typeBadge(e.movementType)}`}>
                             {e.movementType}
                           </span>
+                        </TableCell>
+                        <TableCell className="px-4 py-3.5">
+                          <BirdTypeBadge value={e.birdType} />
                         </TableCell>
                         <TableCell className="px-4 py-3.5 font-mono text-xs font-semibold text-foreground">
                           {e.referenceNo}

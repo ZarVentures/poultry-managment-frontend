@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ArrowUpRight, TrendingUp, TrendingDown, DollarSign, Calendar, FileText } from 'lucide-react'
 import { billingApi } from '@/lib/api'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { BIRD_TYPES } from '@/lib/bird-types'
 
 interface StatementItem {
   label: string
@@ -31,19 +33,20 @@ const CompanyLedgerReportPage = () => {
   }
   const [dateFrom, setDateFrom] = React.useState(yearStart)
   const [dateTo, setDateTo] = React.useState(() => new Date().toISOString().split('T')[0])
+  const [chickenType, setChickenType] = React.useState('all')
   const [data, setData] = React.useState<any>(null)
   const [loading, setLoading] = React.useState(true)
 
   const load = React.useCallback(() => {
     setLoading(true)
-    billingApi.getCompanyReport(dateFrom || undefined, dateTo || undefined).then((res) => {
+    billingApi.getCompanyReport(dateFrom || undefined, dateTo || undefined, chickenType).then((res) => {
       setData(res)
       setLoading(false)
     }).catch((err) => {
       console.error(err)
       setLoading(false)
     })
-  }, [dateFrom, dateTo])
+  }, [dateFrom, dateTo, chickenType])
 
   React.useEffect(() => {
     load()
@@ -129,6 +132,18 @@ const CompanyLedgerReportPage = () => {
                 <Calendar className="absolute left-3 top-3 w-4 h-4 text-gray-400" />
                 <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-10 rounded-full pl-10 w-full sm:w-[170px]" />
               </div>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={chickenType} onValueChange={setChickenType}>
+                <SelectTrigger className="h-10 rounded-full w-full sm:w-[200px]"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <Button onClick={load} disabled={loading} className="rounded-full h-10">
               {loading ? 'Loading...' : 'Apply'}

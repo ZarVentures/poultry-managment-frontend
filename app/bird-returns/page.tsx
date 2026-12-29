@@ -15,6 +15,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { birdReturnsApi, salesApi, godownApi, type BirdReturn, type CreateBirdReturnDto } from "@/lib/api"
 import { toast } from "sonner"
 import { usePermissions } from "@/lib/permissions"
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypeTone } from "@/lib/bird-types"
+import { BirdTypeBadge, BirdTypeOption } from "@/components/bird-type-badge"
 
 export default function BirdReturnsPage() {
   const { canCreate } = usePermissions()
@@ -28,7 +30,9 @@ export default function BirdReturnsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [dateRangeStart, setDateRangeStart] = useState<Date | undefined>(undefined)
   const [dateRangeEnd, setDateRangeEnd] = useState<Date | undefined>(undefined)
-  const [salesList, setSalesList] = useState<Array<{ id: string; invoiceNumber: string; saleDate: string; customerName: string }>>([])
+  const [salesList, setSalesList] = useState<Array<{ id: string; invoiceNumber: string; saleDate: string; customerName: string; birdType?: string }>>([])
+  const [chickenType, setChickenType] = useState("")
+  const [listChickenType, setListChickenType] = useState("all")
   const [saleUnitPrice, setSaleUnitPrice] = useState<number>(0)
   
   const [formData, setFormData] = useState<CreateBirdReturnDto>({
@@ -90,6 +94,7 @@ export default function BirdReturnsPage() {
         invoiceNumber: s.invoiceNumber || s.saleNo || `Sale #${s.id}`,
         saleDate: s.saleDate,
         customerName: s.customerName,
+        birdType: s.birdType || DEFAULT_BIRD_TYPE,
       }))
       setSalesList(mapped)
     } catch (error) {
@@ -128,6 +133,7 @@ export default function BirdReturnsPage() {
       notes: "",
     })
     setEditingId(null)
+    setChickenType("")
   }
 
   const handleEdit = (birdReturn: BirdReturn) => {
@@ -148,6 +154,7 @@ export default function BirdReturnsPage() {
       notes: birdReturn.notes,
     })
     setEditingId(birdReturn.id)
+    setChickenType(salesList.find((s) => s.id === birdReturn.saleId)?.birdType || DEFAULT_BIRD_TYPE)
     setShowDialog(true)
   }
 
@@ -238,6 +245,7 @@ export default function BirdReturnsPage() {
     const saleBrief = salesList.find(s => s.id === saleId)
     if (!saleBrief) return
 
+    setChickenType(saleBrief.birdType || DEFAULT_BIRD_TYPE)
     setFormData(prev => ({
       ...prev,
       saleId,
@@ -275,6 +283,13 @@ export default function BirdReturnsPage() {
       )
     }
 
+    if (listChickenType !== "all") {
+      filtered = filtered.filter((r) => {
+        const t = salesList.find((s) => s.id === r.saleId)?.birdType || DEFAULT_BIRD_TYPE
+        return t === listChickenType
+      })
+    }
+
     if (statusFilter && statusFilter !== "all") {
       filtered = filtered.filter(r => r.status === statusFilter)
     }
@@ -293,7 +308,12 @@ export default function BirdReturnsPage() {
     }
 
     return filtered
-  }, [returns, searchQuery, statusFilter, dateRangeStart, dateRangeEnd])
+  }, [returns, searchQuery, listChickenType, salesList, statusFilter, dateRangeStart, dateRangeEnd])
+
+  const salesForType = useMemo(() => {
+    if (!chickenType) return []
+    return salesList.filter((s) => (s.birdType || DEFAULT_BIRD_TYPE) === chickenType)
+  }, [salesList, chickenType])
 
   const stats = useMemo(() => {
     return {
@@ -381,17 +401,44 @@ export default function BirdReturnsPage() {
                     />
                   </div>
                   <div className="space-y-2">
+                    <Label>Chicken type *</Label>
+                    <Select
+                      value={chickenType || "__none__"}
+                      onValueChange={(v) => {
+                        const next = v === "__none__" ? "" : v
+                        setChickenType(next)
+                        const current = salesList.find((s) => s.id === formData.saleId)
+                        if (current && (current.birdType || DEFAULT_BIRD_TYPE) !== next) {
+                          setFormData((f) => ({ ...f, saleId: "", customerName: "" }))
+                        }
+                      }}
+                      disabled={loading || !!editingId}
+                    >
+                      <SelectTrigger className={chickenType ? birdTypeTone(chickenType).trigger : ""}>
+                        <SelectValue placeholder="Select chicken type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">Select chicken type...</SelectItem>
+                        {BIRD_TYPES.map((t) => (
+                          <SelectItem key={t.value} value={t.value} className={birdTypeTone(t.value).text}>
+                            <BirdTypeOption value={t.value} />
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
                     <Label>Sale Invoice *</Label>
                     <Select
                       value={formData.saleId}
                       onValueChange={handleSaleChange}
-                      disabled={loading || !!editingId}
+                      disabled={loading || !!editingId || !chickenType}
                     >
                       <SelectTrigger>
-                        <SelectValue placeholder="Select sale" />
+                        <SelectValue placeholder={chickenType ? "Select sale" : "Select chicken type first"} />
                       </SelectTrigger>
                       <SelectContent className="max-h-60 overflow-y-auto">
-                        {salesList.map(sale => (
+                        {salesForType.map(sale => (
                           <SelectItem key={sale.id} value={sale.id}>
                             {sale.invoiceNumber} - {sale.customerName}
                           </SelectItem>
@@ -614,6 +661,20 @@ export default function BirdReturnsPage() {
               <Input type="date" className="w-full sm:w-[160px] h-10 rounded-full" value={dateRangeEnd ? `${dateRangeEnd.getFullYear()}-${String(dateRangeEnd.getMonth() + 1).padStart(2, "0")}-${String(dateRangeEnd.getDate()).padStart(2, "0")}` : ""} onChange={(e) => { const v = e.target.value; if (v) { const [y, m, d] = v.split("-").map(Number); setDateRangeEnd(new Date(y, m - 1, d)) } else { setDateRangeEnd(undefined) } }} />
             </div>
             <div>
+              <label className="text-xs font-medium text-muted-foreground mb-1 block">Chicken type</label>
+              <Select value={listChickenType} onValueChange={setListChickenType}>
+                <SelectTrigger className="w-full sm:w-[200px] !h-10 rounded-full">
+                  <SelectValue placeholder="All chicken types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All chicken types</SelectItem>
+                  {BIRD_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
               <label className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="w-full sm:w-[180px] !h-10 rounded-full">
@@ -649,6 +710,7 @@ export default function BirdReturnsPage() {
                       <TableHead>Return #</TableHead>
                       <TableHead>Date</TableHead>
                       <TableHead>Sale Invoice</TableHead>
+                      <TableHead>Chicken</TableHead>
                       <TableHead>Customer</TableHead>
                       <TableHead className="text-right">Birds</TableHead>
                       <TableHead className="text-right">Weight</TableHead>
@@ -673,6 +735,9 @@ export default function BirdReturnsPage() {
                         <TableCell className="font-medium">{birdReturn.returnNumber}</TableCell>
                         <TableCell>{new Date(birdReturn.returnDate).toLocaleDateString()}</TableCell>
                         <TableCell>{birdReturn.sale?.invoiceNumber || '-'}</TableCell>
+                        <TableCell>
+                          <BirdTypeBadge value={salesList.find((s) => s.id === birdReturn.saleId)?.birdType} />
+                        </TableCell>
                         <TableCell>{birdReturn.customerName}</TableCell>
                         <TableCell className="text-right">{birdReturn.numberOfBirdsReturned ?? (birdReturn as any).number_of_birds_returned ?? '-'}</TableCell>
                         <TableCell className="text-right">{weight == null ? "-" : `${weight.toFixed(2)} kg`}</TableCell>
@@ -790,6 +855,12 @@ export default function BirdReturnsPage() {
                 <div>
                   <p className="text-xs text-muted-foreground">Sale Invoice</p>
                   <p className="font-medium">{viewingReturn.sale?.invoiceNumber || "-"}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Chicken type</p>
+                  <div className="mt-1">
+                    <BirdTypeBadge value={salesList.find((s) => s.id === viewingReturn.saleId)?.birdType} />
+                  </div>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Customer</p>

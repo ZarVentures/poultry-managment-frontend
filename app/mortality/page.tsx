@@ -24,6 +24,8 @@ import { useDateFilter } from "@/contexts/date-filter-context"
 import { mortalityApi, purchasesApi, godownApi, type PurchaseOrder, type PurchaseOrderCage } from "@/lib/api"
 import { usePermissions } from "@/lib/permissions"
 import { toast } from "sonner"
+import { BIRD_TYPES, DEFAULT_BIRD_TYPE, birdTypeLabel, birdTypePrintBadge, birdTypeTone, normalizeBirdTypeUi } from "@/lib/bird-types"
+import { BirdTypeBadge, BirdTypeOption } from "@/components/bird-type-badge"
 
 interface Mortality {
   id: string
@@ -41,9 +43,14 @@ interface Mortality {
   cause: string
   notes?: string
   source?: 'godown' | 'travel_sales'
+  birdType?: string
+  purchaseOrder?: { orderNumber?: string; birdType?: string; supplierName?: string }
   createdAt?: string
   updatedAt?: string
 }
+
+const mortalityBirdType = (record?: { birdType?: string; purchaseOrder?: { birdType?: string } } | null) =>
+  normalizeBirdTypeUi(record?.birdType || record?.purchaseOrder?.birdType)
 
 export default function MortalityPage() {
   const router = useRouter()
@@ -60,6 +67,7 @@ export default function MortalityPage() {
   const [dateRangeEnd, setDateRangeEnd] = useState<Date | undefined>(undefined)
   const [searchQuery, setSearchQuery] = useState("")
   const [godownStock, setGodownStock] = useState<number | null>(null)
+  const [godownByType, setGodownByType] = useState<{ birdType: string; birds: number }[]>([])
   const [travelCages, setTravelCages] = useState<PurchaseOrderCage[]>([])
   const [formData, setFormData] = useState<{
     purchaseInvoiceNo: string
@@ -75,6 +83,7 @@ export default function MortalityPage() {
     cause: string
     notes: string
     source: 'godown' | 'travel_sales' | ''
+    birdType: string
   }>({
     purchaseInvoiceNo: "",
     purchaseDate: new Date().toISOString().split("T")[0],
@@ -89,6 +98,7 @@ export default function MortalityPage() {
     cause: "",
     notes: "",
     source: "",
+    birdType: "",
   })
   const { startDate, endDate } = useDateFilter()
 
@@ -127,6 +137,7 @@ export default function MortalityPage() {
     try {
       const summary = await godownApi.getSummary()
       setGodownStock(Number(summary?.currentStock) || 0)
+      setGodownByType(Array.isArray(summary?.byType) ? summary.byType : [])
     } catch (error) {
       console.error("Error fetching godown stock:", error)
       setGodownStock(null)
@@ -237,6 +248,7 @@ export default function MortalityPage() {
           totalBirdsPurchased: totalBirds.toString(),
           ratePerKg: rate,
           amount: calcAmount(prev.weightOfDeadBirds, rate),
+          birdType: normalizeBirdTypeUi(full.birdType || purchase.birdType),
         }))
         if (isBulk) setTravelCages([])
         else await loadTravelCages(invoiceNo)
@@ -256,6 +268,7 @@ export default function MortalityPage() {
           totalBirdsPurchased: totalBirds.toString(),
           ratePerKg: rate,
           amount: calcAmount(prev.weightOfDeadBirds, rate),
+          birdType: normalizeBirdTypeUi(purchase.birdType),
         }))
         if (isBulk) setTravelCages([])
         else await loadTravelCages(invoiceNo)
@@ -271,6 +284,7 @@ export default function MortalityPage() {
         totalBirdsPurchased: "",
         ratePerKg: "",
         amount: "",
+        birdType: "",
       }))
       setTravelCages([])
     }
@@ -293,18 +307,25 @@ export default function MortalityPage() {
       return
     }
 
+    if (!formData.birdType) {
+      toast.error("Chicken type is required")
+      return
+    }
+
     if (formData.source === "godown") {
+      const editingRecord = editingId ? mortalities.find((m) => m.id === editingId) : undefined
       const creditBack =
-        editingId && mortalities.find((m) => m.id === editingId)?.source === "godown"
-          ? Number(mortalities.find((m) => m.id === editingId)?.numberOfBirdsDied) || 0
+        editingRecord?.source === "godown" && mortalityBirdType(editingRecord) === formData.birdType
+          ? Number(editingRecord.numberOfBirdsDied) || 0
           : 0
-      const available = Math.max(0, (godownStock ?? 0) + creditBack)
+      const typed = godownByType.find((row) => normalizeBirdTypeUi(row.birdType) === formData.birdType)
+      const available = Math.max(0, (typed ? Number(typed.birds) || 0 : (godownStock ?? 0)) + creditBack)
       if (available <= 0) {
-        toast.error("Cannot record godown mortality. Godown has 0 birds in stock.")
+        toast.error(`Cannot record godown mortality. ${birdTypeLabel(formData.birdType)} stock in godown is 0.`)
         return
       }
       if (died > available) {
-        toast.error(`Cannot record ${died} birds died. Only ${available} birds available in godown.`)
+        toast.error(`Cannot record ${died} birds died. Only ${available} ${birdTypeLabel(formData.birdType)} birds available in godown.`)
         return
       }
     }
@@ -363,6 +384,7 @@ export default function MortalityPage() {
         cause: formData.cause || "",
         notes: formData.notes || "",
         source: formData.source as 'godown' | 'travel_sales',
+        birdType: formData.birdType,
       }
 
       if (editingId) {
@@ -401,6 +423,7 @@ export default function MortalityPage() {
       cause: "",
       notes: "",
       source: "",
+      birdType: "",
     })
     setSelectedPurchaseFull(null)
     setTravelCages([])
@@ -425,6 +448,7 @@ export default function MortalityPage() {
       cause: mortality.cause || "",
       notes: mortality.notes || "",
       source: mortality.source === 'godown' ? 'godown' : 'travel_sales',
+      birdType: mortalityBirdType(mortality),
     })
     setShowDialog(true)
     fetchGodownStock()
@@ -511,7 +535,8 @@ export default function MortalityPage() {
       filtered = filtered.filter(
         (mortality) =>
           (mortality.purchaseInvoiceNo || "").toLowerCase().includes(query) ||
-          (mortality.farmerName || "").toLowerCase().includes(query),
+          (mortality.farmerName || "").toLowerCase().includes(query) ||
+          birdTypeLabel(mortalityBirdType(mortality)).toLowerCase().includes(query),
       )
     }
 
@@ -618,6 +643,7 @@ export default function MortalityPage() {
                 <th>Purchase Bill No.</th>
                 <th>Purchase Date</th>
                 <th>From</th>
+                <th>Chicken Type</th>
                 <th>Farmer Name</th>
                 <th>Farm Location</th>
                 <th>Cage ID Number</th>
@@ -631,6 +657,7 @@ export default function MortalityPage() {
                   <td>${mortality.purchaseInvoiceNo || "N/A"}</td>
                   <td>${mortality.purchaseDate || "N/A"}</td>
                   <td>${mortality.source === 'godown' ? 'From Godown' : 'From Travel Sales'}</td>
+                  <td>${birdTypePrintBadge(mortalityBirdType(mortality))}</td>
                   <td>${mortality.farmerName || "N/A"}</td>
                   <td>${mortality.farmLocation || "N/A"}</td>
                   <td>${(mortality.cageIdNumber || "").toUpperCase() === "BULK" ? "—" : (mortality.cageIdNumber || "N/A")}</td>
@@ -707,8 +734,8 @@ export default function MortalityPage() {
                         ...formData,
                         source,
                         ...(source === 'godown'
-                          ? { purchaseInvoiceNo: "", cageIdNumber: "", farmerName: "", farmLocation: "", totalBirdsPurchased: "" }
-                          : {}),
+                          ? { purchaseInvoiceNo: "", cageIdNumber: "", farmerName: "", farmLocation: "", totalBirdsPurchased: "", birdType: "" }
+                          : { birdType: "" }),
                       })
                       if (source === 'godown') setTravelCages([])
                     }}
@@ -735,6 +762,55 @@ export default function MortalityPage() {
                     </p>
                   )}
                 </div>
+                {(formData.source === "godown" || formData.source === "travel_sales") && (
+                  <div className="space-y-2">
+                    <Label>Chicken type <span className="text-red-500">*</span></Label>
+                    {formData.source === "travel_sales" ? (
+                      <div className={`rounded-md border px-3 py-2 ${formData.birdType ? birdTypeTone(formData.birdType).panel : ""}`}>
+                        {formData.birdType ? <BirdTypeBadge value={formData.birdType} /> : (
+                          <span className="text-sm text-muted-foreground">Select purchase bill first</span>
+                        )}
+                        {formData.birdType ? <p className="text-xs text-muted-foreground mt-1">Bill se auto-filled</p> : null}
+                      </div>
+                    ) : (
+                      <>
+                        <Select
+                          value={formData.birdType || undefined}
+                          onValueChange={(value) => setFormData({ ...formData, birdType: value })}
+                          disabled={loading}
+                        >
+                          <SelectTrigger className={formData.birdType ? birdTypeTone(formData.birdType).trigger : undefined}>
+                            <SelectValue placeholder="Select chicken type" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {BIRD_TYPES.map((type) => (
+                              <SelectItem key={type.value} value={type.value}>
+                                <BirdTypeOption value={type.value} />
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {formData.birdType ? (
+                          <p className="text-xs text-muted-foreground">
+                            Available {birdTypeLabel(formData.birdType)} in godown:{" "}
+                            {Math.max(
+                              0,
+                              (godownByType.find((row) => normalizeBirdTypeUi(row.birdType) === formData.birdType)?.birds
+                                ?? godownStock
+                                ?? 0) +
+                                (editingId &&
+                                mortalities.find((m) => m.id === editingId)?.source === "godown" &&
+                                mortalityBirdType(mortalities.find((m) => m.id === editingId)) === formData.birdType
+                                  ? Number(mortalities.find((m) => m.id === editingId)?.numberOfBirdsDied) || 0
+                                  : 0),
+                            )}{" "}
+                            birds
+                          </p>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                )}
                 {formData.source === "travel_sales" && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-2">
@@ -750,8 +826,11 @@ export default function MortalityPage() {
                         <SelectContent>
                           {purchases.map((purchase) => (
                             <SelectItem key={purchase.id} value={purchase.orderNumber}>
-                              {purchase.orderNumber} {purchase.supplierName ? `- ${purchase.supplierName}` : ""}
-                              {purchase.purchaseMode === "bulk" ? " (Bulk)" : ""}
+                              <span className="inline-flex items-center gap-2">
+                                {purchase.orderNumber} {purchase.supplierName ? `- ${purchase.supplierName}` : ""}
+                                {purchase.purchaseMode === "bulk" ? " (Bulk)" : ""}
+                                <BirdTypeBadge value={purchase.birdType} />
+                              </span>
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -988,11 +1067,12 @@ export default function MortalityPage() {
         <Card>
           <CardContent>
             <div className="overflow-x-auto">
-              <Table className="min-w-[700px]">
+              <Table className="min-w-[820px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="font-bold">Purchase Date</TableHead>
                     <TableHead className="font-bold">From</TableHead>
+                    <TableHead className="font-bold">Chicken Type</TableHead>
                     <TableHead className="font-bold">Number of Birds Died</TableHead>
                     <TableHead className="font-bold">Weight (kg)</TableHead>
                     <TableHead className="font-bold">Rate/Kg</TableHead>
@@ -1028,6 +1108,7 @@ export default function MortalityPage() {
                             <span className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-800">Bulk</span>
                           )}
                         </TableCell>
+                        <TableCell><BirdTypeBadge value={mortalityBirdType(mortality)} /></TableCell>
                         <TableCell>{mortality.numberOfBirdsDied || 0}</TableCell>
                         <TableCell>{mortality.weightOfDeadBirds != null ? Number(mortality.weightOfDeadBirds).toFixed(2) : "—"}</TableCell>
                         <TableCell>{mortality.ratePerKg != null ? `₹${Number(mortality.ratePerKg).toFixed(2)}` : "—"}</TableCell>
@@ -1084,6 +1165,10 @@ export default function MortalityPage() {
                   <div className="space-y-2">
                     <Label className="text-muted-foreground">From</Label>
                     <div className="text-sm font-medium">{viewingMortality.source === 'godown' ? 'From Godown' : 'From Travel Sales'}</div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-muted-foreground">Chicken Type</Label>
+                    <div className="text-sm font-medium"><BirdTypeBadge value={mortalityBirdType(viewingMortality)} /></div>
                   </div>
                   {viewingMortality.source !== 'godown' && (
                     <>
