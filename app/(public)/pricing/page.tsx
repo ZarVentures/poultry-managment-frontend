@@ -1,3 +1,4 @@
+/*
 "use client"
 
 import { Fragment, useState } from "react"
@@ -349,4 +350,9 @@ function CompareCell({ value, highlighted }: { value: CellValue; highlighted?: b
       )}
     </td>
   )
+}
+*/
+
+export default function PricingPage() {
+  return null
 }

@@ -28,7 +28,7 @@ import { ModulesSection } from "@/components/public/modules-section"
 import { PublicLayout } from "@/components/public-layout"
 import { Reveal } from "@/components/public/reveal"
 import { SectionHeading } from "@/components/public/section-heading"
-import { SubscriptionPricingCards } from "@/components/public/subscription-pricing-cards"
+// import { SubscriptionPricingCards } from "@/components/public/subscription-pricing-cards"
 
 export const metadata: Metadata = {
   title: "Poultry Trading Management Software",
@@ -442,6 +442,7 @@ export default function HomePage() {
       </section>
 
       {/* 7. Pricing Preview */}
+      {/*
       <section id="pricing" className="bg-muted/40 px-4 py-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <Reveal>
@@ -463,6 +464,7 @@ export default function HomePage() {
           </Reveal>
         </div>
       </section>
+      */}
 
       {/* 8. Testimonials */}
       <section className="px-4 py-20 sm:px-6 lg:px-8">

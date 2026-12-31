@@ -19,7 +19,7 @@ export interface NavLink {
 export const NAV_LINKS: NavLink[] = [
   { href: "/", label: "Home" },
   { href: "/features", label: "Features" },
-  { href: "/pricing", label: "Pricing" },
+  /*{ href: "/pricing", label: "Pricing" },*/
   { href: "/about", label: "About" },
   { href: "/contact", label: "Contact" },
 ]
@@ -35,7 +35,7 @@ export const FOOTER_COLUMNS: FooterColumn[] = [
     links: [
       { href: "/about", label: "About Us" },
       { href: "/features", label: "Features" },
-      { href: "/pricing", label: "Pricing" },
+      /*{ href: "/pricing", label: "Pricing" },*/
       { href: "/contact", label: "Contact Us" },
     ],
   },
